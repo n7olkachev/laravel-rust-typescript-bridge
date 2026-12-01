@@ -1,0 +1,19 @@
+[package]
+name = "laravel-rust-typescript-bridge-macros"
+description = "Procedural macros for laravel-rust-typescript-bridge. Depend on `laravel-rust-typescript-bridge` instead."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full", "extra-traits"] }

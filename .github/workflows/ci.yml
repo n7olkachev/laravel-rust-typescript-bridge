@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTDOCFLAGS: -D warnings
+  # The tests that type-check and run the generated TypeScript fail, rather than skip, without their tools.
+  TS_BRIDGE_REQUIRE_TS: 1
+
+jobs:
+  check:
+    name: Format, Clippy, Tests & Docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install TypeScript, for the tests
+        run: npm ci
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Clippy (each feature alone)
+        run: |
+          cargo clippy -p laravel-rust-typescript-bridge --no-default-features -- -D warnings
+          cargo clippy -p laravel-rust-typescript-bridge --no-default-features --features macros -- -D warnings
+          cargo clippy -p laravel-rust-typescript-bridge --no-default-features --features laravel -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Docs
+        run: cargo doc --workspace --no-deps

@@ -1,0 +1,10 @@
+{
+    "name": "laravel-rust-typescript-bridge-dev",
+    "private": true,
+    "description": "Development-only: TypeScript, which the test suite uses to type-check the code the bridge generates.",
+    "type": "module",
+    "devDependencies": {
+        "@inertiajs/core": "^3.11.0",
+        "typescript": "^5.9.3"
+    }
+}

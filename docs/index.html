@@ -1,0 +1,1059 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>laravel-rust-typescript-bridge: your Rust types and routes, as TypeScript</title>
+<meta name="description" content="TypeScript types and route helpers for Laravel for Rust, generated from your models, inputs, and routes.">
+<script>
+(function () {
+    var theme = null;
+    try { theme = localStorage.getItem('bridge-theme'); } catch (error) {}
+    if (theme !== 'light' && theme !== 'dark') {
+        theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
+<style>
+:root {
+    --bg: #faf8f5;
+    --bg-soft: #f3eee7;
+    --surface: #ffffff;
+    --ink: #1d1a17;
+    --ink-soft: #4f4841;
+    --muted: #82786e;
+    --line: #e5ddd3;
+    --rust: #c2410c;
+    --rust-soft: #fbe6da;
+    --ts: #2563a8;
+    --ts-soft: #deeaf8;
+    --ok: #15803d;
+    --ok-soft: #dcf3e4;
+    --warn: #a8590a;
+    --warn-soft: #fbedd3;
+    --code-bg: #181512;
+    --code-bar: #211d19;
+    --code-line: #2e2823;
+    --code-ink: #e9e3da;
+    --code-muted: #8f867c;
+    --shadow: 0 1px 2px rgba(29, 26, 23, .05), 0 14px 34px -14px rgba(29, 26, 23, .18);
+    --radius: 14px;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --grad: linear-gradient(95deg, var(--rust) 0%, var(--ts) 100%);
+}
+[data-theme="dark"] {
+    --bg: #0f0d0b;
+    --bg-soft: #15120f;
+    --surface: #1b1714;
+    --ink: #f3eee7;
+    --ink-soft: #cfc6bb;
+    --muted: #968c80;
+    --line: #2c2621;
+    --rust: #fb923c;
+    --rust-soft: #3b1f0e;
+    --ts: #6cb0f5;
+    --ts-soft: #11263d;
+    --ok: #4ade80;
+    --ok-soft: #10301c;
+    --warn: #fbbf24;
+    --warn-soft: #33250b;
+    --code-bg: #14110f;
+    --code-bar: #1b1714;
+    --code-line: #2a2420;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 18px 40px -18px rgba(0, 0, 0, .7);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.62 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+a { color: inherit; }
+p { margin: 0 0 1em; }
+h1, h2, h3 { margin: 0; line-height: 1.12; letter-spacing: -.022em; }
+code, pre, kbd { font-family: var(--mono); }
+:focus-visible { outline: 2px solid var(--ts); outline-offset: 3px; border-radius: 4px; }
+
+.wrap { width: min(1160px, 100% - 48px); margin-inline: auto; }
+section { scroll-margin-top: 76px; }
+.band { padding: 92px 0; border-top: 1px solid var(--line); }
+.band.soft { background: var(--bg-soft); }
+
+/* Prose */
+.eyebrow {
+    margin: 0 0 14px;
+    font: 600 .78rem/1 var(--mono);
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: var(--rust);
+}
+.eyebrow .to { color: var(--muted); padding: 0 .35em; }
+.eyebrow .ts { color: var(--ts); }
+h2 { font-size: clamp(1.75rem, 3.3vw, 2.5rem); font-weight: 720; max-width: 21ch; }
+.lead { margin-top: 18px; max-width: 64ch; font-size: 1.1rem; color: var(--ink-soft); }
+.head { margin-bottom: 44px; }
+h3 { font-size: 1.06rem; font-weight: 650; letter-spacing: -.01em; }
+p code, li code, td code, h3 code, figcaption code, .note code, .caption code {
+    padding: .12em .38em;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: .86em;
+    white-space: nowrap;
+}
+.band.soft p code, .band.soft li code, .band.soft td code { background: var(--bg); }
+.grad { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+b.grad { display: inline-block; }
+
+/* Navigation */
+.nav {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 84%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(12px);
+    backdrop-filter: saturate(1.4) blur(12px);
+}
+.nav-in { display: flex; align-items: center; gap: 28px; height: 58px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; font: 500 .92rem var(--mono); text-decoration: none; color: var(--muted); }
+.brand b { color: var(--ink); font-weight: 650; }
+.brand svg { flex: none; }
+.nav nav { display: flex; gap: 22px; margin-left: auto; }
+.nav nav a { font-size: .9rem; color: var(--ink-soft); text-decoration: none; }
+.nav nav a:hover { color: var(--ink); }
+.theme {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--ink-soft);
+    cursor: pointer;
+}
+.theme:hover { color: var(--ink); }
+.theme .moon, [data-theme="dark"] .theme .sun { display: none; }
+[data-theme="dark"] .theme .moon { display: block; }
+
+/* Hero */
+.hero { position: relative; padding: 84px 0 76px; overflow: hidden; }
+.hero::before {
+    content: "";
+    position: absolute;
+    inset: -40% -10% auto;
+    height: 760px;
+    background:
+        radial-gradient(520px 320px at 24% 46%, color-mix(in srgb, var(--rust) 17%, transparent), transparent 70%),
+        radial-gradient(560px 340px at 76% 40%, color-mix(in srgb, var(--ts) 19%, transparent), transparent 70%);
+    pointer-events: none;
+}
+.hero .wrap { position: relative; }
+.hero-text { max-width: 880px; margin: 0 auto 52px; text-align: center; }
+.hero h1 { font-size: clamp(2.5rem, 6.4vw, 4.5rem); font-weight: 760; letter-spacing: -.038em; line-height: 1.02; }
+.hero .lead { margin: 24px auto 0; font-size: clamp(1.05rem, 1.6vw, 1.22rem); }
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 28px; }
+.chip {
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    font: 500 .78rem var(--mono);
+    color: var(--ink-soft);
+}
+.chip.cmd { border-color: transparent; background: var(--code-bg); color: var(--code-ink); }
+.chip.cmd::before { content: "$ "; color: var(--code-muted); }
+.caption { margin: 18px 0 0; text-align: center; font-size: .88rem; color: var(--muted); }
+
+/* Code */
+.code {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    border: 1px solid var(--code-line);
+    border-radius: var(--radius);
+    background: var(--code-bg);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+}
+.code figcaption {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--code-line);
+    background: var(--code-bar);
+    font: 500 .76rem var(--mono);
+    color: var(--code-muted);
+}
+.code figcaption b { color: var(--code-ink); font-weight: 600; }
+.code figcaption .tag { margin-left: auto; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--code-muted); }
+.dot.rust { background: #f0883e; }
+.dot.ts { background: #5aa2ee; }
+.dot.sh { background: #6fcf8e; }
+.code pre {
+    flex: 1;
+    margin: 0;
+    padding: 18px 20px 20px;
+    overflow-x: auto;
+    font-size: .78rem;
+    line-height: 1.7;
+    color: var(--code-ink);
+    tab-size: 4;
+}
+.code pre code { font-family: inherit; }
+.code .c { color: #8a8177; font-style: italic; }
+.code .s { color: #a6d189; }
+.code .k { color: #e5b567; }
+.code .t { color: #7cc5e8; }
+.code .b { color: #c9a0f0; }
+.code .n { color: #f29e74; }
+.code .a { color: #c9a0f0; }
+.code .m { color: #7aa2f7; }
+.code .ok { color: #7ddc9a; }
+.code .bad { color: #f6a15c; }
+.code .dim { color: var(--code-muted); }
+.code .prompt { color: #7ddc9a; user-select: none; }
+.code pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Rust → TypeScript pairs */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr); align-items: stretch; }
+.pair + .pair { margin-top: 26px; }
+.via { position: relative; display: grid; place-items: center; }
+.via::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px dashed var(--muted); opacity: .55; }
+.via span {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    font-size: .9rem;
+    color: var(--ink-soft);
+}
+.pair-title { display: flex; align-items: baseline; gap: 14px; margin: 44px 0 14px; }
+.head + .pair-title { margin-top: 0; }
+.pair-title p { margin: 0; font-size: .95rem; color: var(--muted); }
+.note { margin: 12px 0 0; font-size: .92rem; color: var(--muted); }
+
+/* Grids and cards */
+.cols-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px; }
+.cols-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.split { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); gap: 26px; align-items: stretch; }
+.card { padding: 22px 22px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.card h3 { margin: 14px 0 8px; }
+.card p { margin: 0; font-size: .94rem; color: var(--ink-soft); }
+.card p + p { margin-top: .7em; }
+.kicker { display: inline-block; padding: 4px 9px; border-radius: 7px; background: var(--rust-soft); color: var(--rust); font: 600 .74rem var(--mono); }
+.kicker.ts { background: var(--ts-soft); color: var(--ts); }
+.kicker.ok { background: var(--ok-soft); color: var(--ok); }
+.kicker.warn { background: var(--warn-soft); color: var(--warn); }
+.stack { display: grid; gap: 26px; margin-top: 26px; }
+
+/* Stats */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.stat { padding: 34px 26px 36px; border-left: 1px solid var(--line); }
+.stat:first-child { border-left: 0; padding-left: 0; }
+.stat b { font-size: 2.5rem; font-weight: 740; letter-spacing: -.04em; line-height: 1; }
+.stat span { display: block; margin-top: 12px; font-size: .93rem; color: var(--ink-soft); }
+
+/* Tables */
+.table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+.table th { padding: 0 14px 10px 0; border-bottom: 1px solid var(--line); text-align: left; font: 600 .74rem var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.table td { padding: 11px 14px 11px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink-soft); }
+.table td:first-child { white-space: nowrap; color: var(--ink); }
+.table td.num, .table th.num { padding-right: 0; text-align: right; font-family: var(--mono); font-size: .84rem; white-space: nowrap; }
+.table tr:last-child td { border-bottom: 0; }
+details { margin-top: 30px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+summary { padding: 15px 20px; font-weight: 600; cursor: pointer; }
+details .inner { padding: 4px 20px 16px; }
+
+/* Lists */
+.points { display: grid; align-content: start; gap: 22px; margin: 0; padding: 0; list-style: none; }
+.points li { padding-left: 18px; border-left: 2px solid var(--line); }
+.points h3 { margin-bottom: 6px; }
+.points p { margin: 0; font-size: .95rem; color: var(--ink-soft); }
+
+/* Callout */
+.callout { margin-top: 26px; padding: 26px 28px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.callout h3 { margin-bottom: 16px; font-size: 1.12rem; }
+.checked { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.checked b { margin-bottom: 6px; font-size: 1.9rem; font-weight: 740; letter-spacing: -.035em; line-height: 1; }
+.checked p { margin: 0; font-size: .93rem; color: var(--ink-soft); }
+.callout .note { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+
+/* Pipeline */
+.flow { display: grid; grid-template-columns: minmax(0, 1.25fr) 34px minmax(0, .8fr) 34px minmax(0, .8fr) 34px minmax(0, 1.05fr); align-items: center; margin-bottom: 52px; }
+.flow .col { display: grid; gap: 12px; }
+.node { padding: 15px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.node > code { display: block; font-size: .82rem; font-weight: 600; color: var(--ink); }
+.node span code { font-size: .92em; }
+.node span { display: block; margin-top: 5px; font-size: .83rem; line-height: 1.45; color: var(--muted); }
+.node.in { border-color: color-mix(in srgb, var(--rust) 40%, var(--line)); }
+.node.out { border-color: color-mix(in srgb, var(--ts) 45%, var(--line)); }
+.flow .arrow { text-align: center; color: var(--muted); }
+
+/* Status */
+.status h3 { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.status ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.status li { position: relative; padding-left: 20px; font-size: .94rem; color: var(--ink-soft); }
+.status li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.status .done li::before { background: var(--ok); }
+.status .todo li::before { background: var(--warn); }
+.status .ask li::before { background: var(--ts); }
+
+footer { padding: 64px 0 76px; border-top: 1px solid var(--line); }
+footer .cols-2 { align-items: center; }
+footer p { margin: 0; color: var(--muted); font-size: .92rem; }
+footer h2 { margin-bottom: 14px; }
+footer p + p { margin-top: 10px; }
+
+@media (max-width: 960px) {
+    .band { padding: 68px 0; }
+    .nav nav { display: none; }
+    .theme { margin-left: auto; }
+    .pair { grid-template-columns: minmax(0, 1fr); }
+    .via { height: 46px; }
+    .via::before { inset: 0 auto 0 50%; border-top: 0; border-left: 1px dashed var(--muted); }
+    .via span { transform: rotate(90deg); }
+    .cols-2, .cols-3, .split, .checked { grid-template-columns: minmax(0, 1fr); }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat { padding: 26px 20px; }
+    .stat:nth-child(odd) { border-left: 0; padding-left: 0; }
+    .stat:nth-child(n + 3) { border-top: 1px solid var(--line); }
+    .flow { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .flow .arrow { transform: rotate(90deg); }
+    .table td:first-child { white-space: normal; }
+    .pair-title { flex-direction: column; gap: 4px; }
+}
+@media (max-width: 520px) {
+    .wrap { width: calc(100% - 32px); }
+    .brand span { display: none; }
+    .code pre { font-size: .74rem; padding: 14px 14px 16px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+
+<header class="nav">
+    <div class="wrap nav-in">
+        <a class="brand" href="#top" aria-label="laravel-rust-typescript-bridge">
+            <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+                <defs><linearGradient id="span" x1="2" y1="13" x2="24" y2="13" gradientUnits="userSpaceOnUse"><stop stop-color="#e2622a"/><stop offset="1" stop-color="#4a90e2"/></linearGradient></defs>
+                <path d="M2 19h22M6 19V8M20 19V8M6 8c4.6 5.2 9.4 5.2 14 0M2 12.5 6 8M24 12.5 20 8M10 19v-6.9M13 19v-7.1M16 19v-6.9" stroke="url(#span)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>laravel-rust-<b>typescript-bridge</b></span>
+        </a>
+        <nav aria-label="Sections">
+            <a href="#types">Types</a>
+            <a href="#routes">Routes</a>
+            <a href="#sync">In sync</a>
+            <a href="#packages">Packages</a>
+            <a href="#inside">Inside</a>
+            <a href="#status">Status</a>
+        </nav>
+        <button class="theme" type="button" aria-label="Switch between light and dark">
+            <svg class="sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+            <svg class="moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>
+        </button>
+    </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+    <div class="wrap">
+        <div class="hero-text">
+            <p class="eyebrow">Laravel for Rust <span class="to">→</span> <span class="ts">TypeScript</span></p>
+            <h1>Your Rust types and routes, <span class="grad">as TypeScript.</span></h1>
+            <p class="lead">Derive <code>TypeScript</code> on a model, a form, or a page's props, and run one command. The frontend gets the type and a typed helper for every route, generated from the Rust code, so the two can't drift apart.</p>
+            <div class="chips">
+                <span class="chip cmd">cargo run -- ts:generate</span>
+                <span class="chip">v0.1.0</span>
+                <span class="chip">built against laravel-rust 0.1.3</span>
+                <span class="chip">not on crates.io yet</span>
+            </div>
+        </div>
+
+        <div class="pair">
+            <figure class="code">
+                <figcaption><span class="dot rust"></span><b>Rust</b><span class="tag">a model</span></figcaption>
+                <pre><code class="language-rust">#[model]
+#[derive(TypeScript)]
+pub struct Post {
+    pub id: i64,
+    pub user_id: i64,
+    pub slug: String,
+    pub title: String,
+    /// The post's body, as Markdown.
+    pub body: String,
+    pub status: PostStatus,
+    pub published_at: Option&lt;Timestamp&gt;,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    #[belongs_to]
+    pub user: BelongsTo&lt;User&gt;,
+    #[belongs_to_many]
+    pub tags: BelongsToMany&lt;Tag&gt;,
+}</code></pre>
+            </figure>
+            <div class="via" aria-hidden="true"><span>→</span></div>
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>TypeScript</b><span class="tag">generated</span></figcaption>
+                <pre><code class="language-ts">export interface Post {
+    id: number;
+    user_id: number;
+    slug: string;
+    title: string;
+    /** The post's body, as Markdown. */
+    body: string;
+    status: PostStatus;
+    published_at: string | null;
+    created_at: string;
+    updated_at: string;
+    user?: User;
+    user_exists?: boolean;
+    tags?: Tag[];
+    tags_count?: number;
+    tags_exists?: boolean;
+}</code></pre>
+            </figure>
+        </div>
+        <p class="caption">Real input and real output, from the example in the repository: <code>cargo run --example blog -- /tmp/blog-ts</code></p>
+    </div>
+</section>
+
+<div class="wrap">
+    <div class="stats">
+        <div class="stat"><b class="grad">39</b><span>tests. The generated code is type-checked by strict <code>tsc</code> and run in Node.</span></div>
+        <div class="stat"><b class="grad">0</b><span>dependencies in what's generated: one 328-line runtime file, and your types.</span></div>
+        <div class="stat"><b class="grad">40 / 40</b><span>of the admin panel's wire types generate. 37 match its hand-written file exactly.</span></div>
+        <div class="stat"><b class="grad">1</b><span>command, <code>ts:generate</code>, and <code>--check</code> to fail CI when the files are stale.</span></div>
+    </div>
+</div>
+
+<section class="band soft" id="why">
+    <div class="wrap">
+        <div class="head">
+            <p class="eyebrow">The problem</p>
+            <h2>The frontend repeats what Rust already knows.</h2>
+            <p class="lead">Laravel for Rust already knows every model, every validated input, and every route. The frontend learns none of it. Laravel's own Inertia guide types a page's props by hand, and links to routes with strings.</p>
+        </div>
+        <div class="cols-2">
+            <figure class="code">
+                <figcaption><span class="dot"></span><b>By hand</b><span class="tag">from the Inertia guide</span></figcaption>
+                <pre><code class="language-tsx">type Post = {
+    id: number;
+    title: string;
+    body: string;
+};
+
+export default function Show({ post }: { post: Post }) {
+    // ...
+}
+
+&lt;Form action="/posts" method="post"&gt;</code></pre>
+            </figure>
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>Generated</b><span class="tag">with the bridge</span></figcaption>
+                <pre><code class="language-tsx">import type { Post } from '@/generated';
+import { store } from '@/generated/routes/posts';
+
+export default function Show({ post }: { post: Post }) {
+    // ...
+}
+
+&lt;Form action={store()}&gt;</code></pre>
+            </figure>
+        </div>
+        <p class="note">Rename a column or move a route, and the hand-written copy is wrong without anything saying so. A generated copy changes with the Rust code, and the page that used the old name stops compiling.</p>
+    </div>
+</section>
+
+<section class="band" id="types">
+    <div class="wrap">
+        <div class="head">
+            <p class="eyebrow">Types</p>
+            <h2>A derive that reads your code the way serde does.</h2>
+            <p class="lead"><code>#[derive(TypeScript)]</code> sits beside <code>#[model]</code>, <code>#[laravel::input]</code>, and <code>#[laravel::query]</code>. It follows the type's serde attributes, so the TypeScript describes the JSON that crosses the wire, not the struct.</p>
+        </div>
+
+        <div class="pair-title"><h3>A form that sends only what changed</h3><p><code>Sometimes&lt;T&gt;</code> may be left out. <code>Sometimes&lt;Option&lt;T&gt;&gt;</code> may also clear the column.</p></div>
+        <div class="pair">
+            <figure class="code">
+                <figcaption><span class="dot rust"></span><b>Rust</b></figcaption>
+                <pre><code class="language-rust">#[laravel::input(fills = Post)]
+#[validate(anyone)]
+#[derive(TypeScript)]
+pub struct UpdatePost {
+    #[validate(required, max_length(255))]
+    pub title: Sometimes&lt;String&gt;,
+    pub body: Sometimes&lt;String&gt;,
+    pub status: Sometimes&lt;PostStatus&gt;,
+    pub published_at: Sometimes&lt;Option&lt;Timestamp&gt;&gt;,
+}</code></pre>
+            </figure>
+            <div class="via" aria-hidden="true"><span>→</span></div>
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>TypeScript</b><span class="tag">generated</span></figcaption>
+                <pre><code class="language-ts">export interface UpdatePost {
+    title?: string;
+    body?: string;
+    status?: PostStatus;
+    published_at?: string | null;
+}
+
+export type PostStatus = 'draft' | 'published' | 'archived';</code></pre>
+            </figure>
+        </div>
+
+        <div class="pair-title"><h3>A query string</h3><p>A default or an <code>Option</code> is optional, because the request may leave it out.</p></div>
+        <div class="pair">
+            <figure class="code">
+                <figcaption><span class="dot rust"></span><b>Rust</b></figcaption>
+                <pre><code class="language-rust">/// The posts page's filters, read from the query string.
+#[laravel::query]
+#[derive(TypeScript)]
+pub struct PostFilters {
+    #[default]
+    pub search: String,
+    pub status: Option&lt;PostStatus&gt;,
+    #[default = 1]
+    pub page: u32,
+}</code></pre>
+            </figure>
+            <div class="via" aria-hidden="true"><span>→</span></div>
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>TypeScript</b><span class="tag">generated</span></figcaption>
+                <pre><code class="language-ts">/** The posts page's filters, read from the query string. */
+export interface PostFilters {
+    search?: string;
+    status?: PostStatus | null;
+    page?: number;
+}</code></pre>
+            </figure>
+        </div>
+
+        <div class="pair-title"><h3>A page's props</h3><p>Documentation comes along, and Laravel's paginators are generic interfaces.</p></div>
+        <div class="pair">
+            <figure class="code">
+                <figcaption><span class="dot rust"></span><b>Rust</b></figcaption>
+                <pre><code class="language-rust">/// The props of the `Posts/Index` page.
+#[derive(Serialize, TypeScript)]
+pub struct PostsIndexProps {
+    pub posts: Paginator&lt;Post&gt;,
+    pub can_create: bool,
+}</code></pre>
+            </figure>
+            <div class="via" aria-hidden="true"><span>→</span></div>
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>TypeScript</b><span class="tag">generated</span></figcaption>
+                <pre><code class="language-ts">/** The props of the `Posts/Index` page. */
+export interface PostsIndexProps {
+    posts: Paginator&lt;Post&gt;;
+    can_create: boolean;
+}</code></pre>
+            </figure>
+        </div>
+
+        <div class="cols-3" style="margin-top: 52px">
+            <div class="card">
+                <span class="kicker">#[has_many]</span>
+                <h3>Relations know when they're loaded</h3>
+                <p>A relation is an optional property, because it's in the JSON only when the query loaded it. The keys that <code>with_count</code> and <code>with_exists</code> add are there too: <code>posts_count</code>, <code>posts_exists</code>.</p>
+            </div>
+            <div class="card">
+                <span class="kicker">PasswordHash</span>
+                <h3>Secrets stay on the server</h3>
+                <p><code>PasswordHash</code>, <code>RememberToken</code>, and <code>Encrypted</code> fields are never exported, and neither is anything that <code>#[serde(skip)]</code> skips.</p>
+            </div>
+            <div class="card">
+                <span class="kicker">#[serde(tag = "type")]</span>
+                <h3>Every enum shape</h3>
+                <p>Tagged, adjacently tagged, untagged, and serde's default each become the union that matches the JSON. A <code>#[morph]</code> enum is the union of its models.</p>
+            </div>
+            <div class="card">
+                <span class="kicker ts">Paginator&lt;Post&gt;</span>
+                <h3>Laravel's own types</h3>
+                <p>The three paginators are generic interfaces. Dates, decimals, and UUIDs are strings, an <code>UploadedFile</code> is a <code>File</code>, and a <code>BelongsToMany</code> with a join row carries its <code>join</code>.</p>
+            </div>
+            <div class="card">
+                <span class="kicker ts">#[ts(type = "..")]</span>
+                <h3>A way out, per field</h3>
+                <p>Write a property's type yourself, or mark it optional, nullable, readonly, renamed, or skipped. A type can live in a namespace, such as <code>Admin.Post</code>.</p>
+            </div>
+            <div class="card">
+                <span class="kicker warn">error</span>
+                <h3>Name clashes stop the build</h3>
+                <p>Two Rust types that would share a TypeScript name are an error that names both paths. One never silently replaces the other.</p>
+            </div>
+        </div>
+
+        <details>
+            <summary>What each Rust type becomes</summary>
+            <div class="inner">
+                <table class="table">
+                    <thead><tr><th>Rust</th><th>TypeScript</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>String</code>, <code>char</code>, <code>Uuid</code>, <code>Ulid</code>, <code>Decimal</code></td><td><code>string</code></td></tr>
+                        <tr><td><code>Timestamp</code>, <code>ZonedDateTime</code>, <code>civil::Date</code></td><td><code>string</code></td></tr>
+                        <tr><td><code>i8</code> to <code>i32</code>, <code>u8</code> to <code>u32</code>, <code>f32</code>, <code>f64</code></td><td><code>number</code></td></tr>
+                        <tr><td><code>i64</code>, <code>u64</code>, <code>i128</code>, <code>u128</code></td><td><code>number</code>, or <code>bigint</code> or <code>string</code> with <code>TS_BRIDGE_INT64</code></td></tr>
+                        <tr><td><code>Option&lt;T&gt;</code></td><td><code>T | null</code></td></tr>
+                        <tr><td><code>Vec&lt;T&gt;</code>, slices, sets</td><td><code>T[]</code></td></tr>
+                        <tr><td><code>(A, B)</code>, <code>[T; 2]</code></td><td><code>[A, B]</code>, <code>[T, T]</code></td></tr>
+                        <tr><td><code>HashMap&lt;String, V&gt;</code></td><td><code>Record&lt;string, V&gt;</code></td></tr>
+                        <tr><td>A map keyed by an enum</td><td><code>Partial&lt;Record&lt;Status, V&gt;&gt;</code></td></tr>
+                        <tr><td><code>serde_json::Value</code></td><td><code>unknown</code></td></tr>
+                        <tr><td><code>Paginator&lt;T&gt;</code>, <code>SimplePaginator&lt;T&gt;</code>, <code>CursorPaginator&lt;T&gt;</code></td><td>An interface of the same name</td></tr>
+                        <tr><td><code>UploadedFile</code></td><td><code>File</code></td></tr>
+                        <tr><td><code>db::Json&lt;T&gt;</code>, <code>Box&lt;T&gt;</code>, <code>Arc&lt;T&gt;</code></td><td><code>T</code></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    </div>
+</section>
+
+<section class="band soft" id="routes">
+    <div class="wrap">
+        <div class="head">
+            <p class="eyebrow">Routes</p>
+            <h2>A typed helper for every handler.</h2>
+            <p class="lead">Each route is named after its handler and grouped by the handler's module, so <code>posts::show</code> is <code>show</code> in <code>routes/posts.ts</code>. A helper is one call into a small runtime, so the generated files stay short enough to read.</p>
+        </div>
+
+        <div class="split">
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>routes/posts.ts</b><span class="tag">generated</span></figcaption>
+                <pre><code class="language-ts">type update$Args = { post: RouteParam } | [post: RouteParam] | RouteParam;
+/**
+ * `PUT|PATCH /posts/{post}`
+ *
+ * @see blog::handlers::posts::update
+ */
+const update = /* @__PURE__ */ defineRoute&lt;update$Args, ['put', 'patch']&gt;(
+    ['put', 'patch'],
+    '/posts/{post}',
+    null,
+    [['post', 'id']],
+);</code></pre>
+            </figure>
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>Posts/Edit.tsx</b><span class="tag">yours</span></figcaption>
+                <pre><code class="language-tsx">import { Form, Link } from '@inertiajs/react';
+import { show, update } from '@/generated/routes/posts';
+import type { Post } from '@/generated';
+
+export default function Edit({ post }: { post: Post }) {
+    return (
+        &lt;Form action={update.patch(post)}&gt;
+            &lt;input name="title" defaultValue={post.title} /&gt;
+            &lt;button type="submit"&gt;Save&lt;/button&gt;
+            &lt;Link href={show(post)}&gt;Cancel&lt;/Link&gt;
+        &lt;/Form&gt;
+    );
+}</code></pre>
+            </figure>
+        </div>
+
+        <div class="stack">
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>Every way to call one</b><span class="tag">each result as Node computed it</span></figcaption>
+                <pre><code class="language-ts">// A parameter is its value, an object that has it, a name, or a position.
+show(post);         // { url: '/posts/1', method: 'get' }
+show(1);            // { url: '/posts/1', method: 'get' }
+show({ post: 1 });  // { url: '/posts/1', method: 'get' }
+show([1]);          // { url: '/posts/1', method: 'get' }
+
+// The URL alone, and a helper for each method the route answers.
+show.url(post);      // '/posts/1'
+show.head(post);     // { url: '/posts/1', method: 'head' }
+update(post);        // { url: '/posts/1', method: 'put' }
+update.patch(post);  // { url: '/posts/1', method: 'patch' }
+destroy(post);       // { url: '/posts/1', method: 'delete' }
+
+// An HTML form sends GET or POST, so any other method travels in `_method`.
+update.form(post);        // { action: '/posts/1?_method=PUT', method: 'post' }
+update.form.patch(post);  // { action: '/posts/1?_method=PATCH', method: 'post' }
+
+// Query strings, written the way Laravel reads them.
+index({ query: { page: 2, status: 'draft' } });  // { url: '/posts?page=2&amp;status=draft', method: 'get' }
+index({ query: { tags: ['rust', 'php'] } });     // { url: '/posts?tags%5B%5D=rust&amp;tags%5B%5D=php', method: 'get' }
+
+// A key of its own (`/tags/{tag:slug}`), and optional parameters (`/archive/{year?}/{month?}`).
+routes.tags.show(tag);             // { url: '/tags/rust', method: 'get' }
+routes.tags.show('rust');          // { url: '/tags/rust', method: 'get' }
+routes.archive.index();            // { url: '/archive', method: 'get' }
+routes.archive.index([2026, 12]);  // { url: '/archive/2026/12', method: 'get' }
+
+// `mergeQuery` keeps the rest of the page's query string. On `/posts?status=draft&amp;page=7`:
+index({ mergeQuery: { page: 2 } });  // { url: '/posts?status=draft&amp;page=2', method: 'get' }</code></pre>
+            </figure>
+        </div>
+
+        <div class="cols-3" style="margin-top: 26px">
+            <div class="card">
+                <span class="kicker warn">tsc</span>
+                <h3>Wrong calls don't compile</h3>
+                <p>A missing parameter, a parameter of the wrong name, or a method the route doesn't answer is a type error: <code>show()</code>, <code>tags.show({ id: 1 })</code>, <code>show.post(post)</code>.</p>
+            </div>
+            <div class="card">
+                <span class="kicker ts">@inertiajs/core 3.11</span>
+                <h3>Inertia takes them as they are</h3>
+                <p>The <code>{ url, method }</code> that a helper returns is the pair that <code>&lt;Link&gt;</code>, <code>&lt;Form&gt;</code>, <code>router</code>, and <code>useForm</code> accept. A test checks that against Inertia's own types.</p>
+            </div>
+            <div class="card">
+                <span class="kicker">route:list</span>
+                <h3>Only what you can link to</h3>
+                <p>Views, closures, fallbacks, redirects, the health check, and the framework's own routes are left out. A page from <code>route.inertia(..)</code> is named after its component.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="band" id="sync">
+    <div class="wrap">
+        <div class="head">
+            <p class="eyebrow">Staying in sync</p>
+            <h2>One command, and a check for CI.</h2>
+            <p class="lead">Add the provider, run <code>ts:generate</code>, and commit the files. From then on, <code>--check</code> fails the build whenever the TypeScript no longer matches the Rust code.</p>
+        </div>
+        <div class="split">
+            <figure class="code">
+                <figcaption><span class="dot sh"></span><b>Terminal</b><span class="tag">real output</span></figcaption>
+                <pre class="wrap"><code><span class="prompt">$</span> cargo run -- ts:generate
+<span class="ok">Wrote the TypeScript to `./resources/js/generated`: 5 written, 0 unchanged, 0 removed.</span>
+  + index.ts
+  + routes/index.ts
+  + routes/posts.ts
+  + runtime.ts
+  + types.ts
+
+<span class="c"># Later: a model gained a column, and nobody generated again.</span>
+<span class="prompt">$</span> cargo run -- ts:generate --check
+<span class="bad">The TypeScript in `./resources/js/generated` is out of date. Run `ts:generate` to update it.</span>
+  outdated: types.ts
+<span class="prompt">$</span> echo $?
+1</code></pre>
+            </figure>
+            <ul class="points">
+                <li>
+                    <h3>It writes only what changed</h3>
+                    <p>A file whose contents are the same is left alone, and a changed file is moved into place whole. Vite reloads only when something really changed.</p>
+                </li>
+                <li>
+                    <h3>It cleans up after itself, and only itself</h3>
+                    <p>Generated files that are no longer generated are removed. A file is the bridge's only if its first line says so, so yours are never touched.</p>
+                </li>
+                <li>
+                    <h3>Or no command at all</h3>
+                    <p>Call <code>generate_in_local</code> from <code>src/main.rs</code>, and the files are written each time the application starts in the <code>local</code> environment.</p>
+                </li>
+                <li>
+                    <h3>Configured like the rest of Laravel</h3>
+                    <p><code>TS_BRIDGE_OUT</code>, <code>TS_BRIDGE_LAYOUT</code>, <code>TS_BRIDGE_INT64</code>, and the rest in <code>.env</code>, or a config section in <code>src/app.rs</code>.</p>
+                </li>
+            </ul>
+        </div>
+    </div>
+</section>
+
+<section class="band soft" id="packages">
+    <div class="wrap">
+        <div class="head">
+            <p class="eyebrow">For packages</p>
+            <h2>Built for the admin panel, too.</h2>
+            <p class="lead">A package with a frontend of its own has the same problem in a smaller box: Rust types on one side, a hand-written <code>types.ts</code> and URL strings on the other. A <code>Bridge</code> generates both, and one test keeps them current.</p>
+        </div>
+
+        <div class="cols-2">
+            <figure class="code">
+                <figcaption><span class="dot rust"></span><b>Rust</b><span class="tag">in the package</span></figcaption>
+                <pre><code class="language-rust">fn bridge(app: &amp;Application) -&gt; Bridge {
+    Bridge::new()
+        .discover_crate(env!("CARGO_CRATE_NAME"))
+        .routes_from_app(app)
+        .include_route_prefix("/admin")
+        .strip_uri_prefix("/admin")
+        .strip_handler_prefix("laravel_rust_admin::http::handlers::")
+        .single_file()
+}
+
+#[test]
+fn the_frontends_types_are_up_to_date() {
+    bridge(&amp;app()).assert_up_to_date("frontend/src/generated");
+}</code></pre>
+            </figure>
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>TypeScript</b><span class="tag">in its frontend</span></figcaption>
+                <pre><code class="language-ts">import { routes, setRouteBase } from './generated';
+
+// An application mounts the panel wherever it likes,
+// so the frontend says where, once.
+setRouteBase(bootstrap.base_path); // '/back-office'
+
+routes.panel_schema();
+// { url: '/back-office/api/panel', method: 'get' }
+
+routes.list_records.url('users', { query: { page: 2 } });
+// '/back-office/api/resources/users?page=2'
+
+routes.show_record.url({ slug: 'users', id: 7 });
+// '/back-office/api/resources/users/records/7'</code></pre>
+            </figure>
+        </div>
+
+        <div class="callout">
+            <h3>A dry run against a real package: <code>laravel-rust-admin</code></h3>
+            <div class="checked">
+                <div><b class="grad">14 → 13</b><p>Its 14 routes, read from the real <code>AdminPanel</code> mounted at <code>/back-office</code>, became 13 helpers. <code>PUT</code> and <code>PATCH</code> share one.</p></div>
+                <div><b class="grad">37 of 40</b><p>All 40 of its wire types generate, and 37 are type-identical to the hand-written TypeScript they would replace.</p></div>
+                <div><b class="grad">1 field</b><p>The other 3 differ through one field, which is any JSON in Rust and an object in the hand-written file. One <code>#[ts(type = "..")]</code> makes it 40 of 40.</p></div>
+            </div>
+            <p class="note">The calls above are the panel's real helpers, with the results Node gave. The panel doesn't use the bridge yet: this was a dry run against its code.</p>
+        </div>
+
+        <div class="cols-2" style="margin-top: 26px">
+            <div class="card">
+                <span class="kicker">contribute!</span>
+                <h3>Offer a package's types to the application</h3>
+                <p>A package whose types or routes an application's own frontend uses registers them once. The application opts in by naming the package in <code>TS_BRIDGE_PACKAGES</code>.</p>
+            </div>
+            <div class="card">
+                <span class="kicker ts">bridge-manifest.json</span>
+                <h3>The same facts as data</h3>
+                <p>Every type's fields, every field's validation rules, and every route's parameters, as JSON or as Rust values. A form builder or an API client can read them instead of parsing TypeScript.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="band" id="inside">
+    <div class="wrap">
+        <div class="head">
+            <p class="eyebrow">Under the hood</p>
+            <h2>Two crates, one pipeline.</h2>
+            <p class="lead">The derive describes each type as data when your code compiles. The command reads the application's route table when it runs. Everything after that is turning data into text.</p>
+        </div>
+
+        <div class="flow">
+            <div class="col">
+                <div class="node in"><code>#[derive(TypeScript)]</code><span>Reads serde's and Laravel's attributes, at compile time.</span></div>
+                <div class="node in"><code>Application::routes()</code><span>The table that <code>route:list</code> prints.</span></div>
+            </div>
+            <div class="arrow" aria-hidden="true">→</div>
+            <div class="node"><code>ir</code><span>Types and routes as data.</span></div>
+            <div class="arrow" aria-hidden="true">→</div>
+            <div class="node"><code>emit</code><span>Data to text, in a stable order.</span></div>
+            <div class="arrow" aria-hidden="true">→</div>
+            <div class="col">
+                <div class="node out"><code>types.ts</code><span>Interfaces and unions.</span></div>
+                <div class="node out"><code>runtime.ts · routes/*.ts</code><span>The helpers, and what they call.</span></div>
+            </div>
+        </div>
+
+        <div class="split">
+            <div>
+                <table class="table">
+                    <thead><tr><th>File</th><th>What it does</th><th class="num">Lines</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>macros/src/lib.rs</code></td><td>The derive. It reads the attributes and emits a description of the type.</td><td class="num">1,450</td></tr>
+                        <tr><td><code>src/ir.rs</code></td><td>Types and routes as data: what the derive describes and the manifest holds.</td><td class="num">758</td></tr>
+                        <tr><td><code>src/ts_trait.rs</code></td><td>The <code>TypeScript</code> trait, discovery, and the standard library's and Laravel's types.</td><td class="num">571</td></tr>
+                        <tr><td><code>src/emit_types.rs</code></td><td>Data to <code>types.ts</code>.</td><td class="num">561</td></tr>
+                        <tr><td><code>src/routes.rs</code></td><td>Which routes are exported, and what each is called.</td><td class="num">530</td></tr>
+                        <tr><td><code>src/emit_routes.rs</code></td><td>Named routes to route files.</td><td class="num">460</td></tr>
+                        <tr><td><code>src/runtime.ts</code></td><td>What ships into the output: URLs, query strings, and forms.</td><td class="num">328</td></tr>
+                        <tr><td><code>src/bridge.rs</code></td><td><code>Bridge</code>: collect, generate, write, check, and clean.</td><td class="num">733</td></tr>
+                        <tr><td><code>src/laravel_ext.rs</code></td><td>The provider, the config, <code>ts:generate</code>, and <code>contribute!</code>.</td><td class="num">368</td></tr>
+                        <tr><td><code>tests/</code></td><td>36 tests in five files, and the application they share.</td><td class="num">2,861</td></tr>
+                        <tr><td><code>examples/blog.rs</code></td><td>The blog on this page.</td><td class="num">188</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <ul class="points">
+                <li>
+                    <h3>Opt in per type, found automatically</h3>
+                    <p>The derive registers each type, and the command exports the <code>app</code> crate's types with everything they refer to. Nothing parses source files.</p>
+                </li>
+                <li>
+                    <h3>A runtime instead of generated logic</h3>
+                    <p>Each helper is one <code>defineRoute</code> call. URL building, query strings, and method spoofing live in one file that the tests run in Node.</p>
+                </li>
+                <li>
+                    <h3>No database feature needed</h3>
+                    <p><code>CursorPaginator</code>, <code>db::Json</code>, and <code>MorphType</code> are recognised by name in the derive, so the bridge doesn't pull in a database driver.</p>
+                </li>
+                <li>
+                    <h3><code>runtime.ts</code>, not <code>wayfinder.ts</code></h3>
+                    <p>The helpers follow Wayfinder's ergonomics, and the output follows the starter's formatter. The name is left for an official port.</p>
+                </li>
+            </ul>
+        </div>
+    </div>
+</section>
+
+<section class="band soft" id="verified">
+    <div class="wrap">
+        <div class="head">
+            <p class="eyebrow">What's been proven</p>
+            <h2>Tested the way it's used.</h2>
+            <p class="lead">The tests don't stop at comparing strings. They hand the generated files to the TypeScript compiler and to Node, and they use real models and a real application.</p>
+        </div>
+        <div class="cols-3">
+            <div class="card">
+                <span class="kicker ok">12 + 3 tests</span>
+                <h3>The types, exactly</h3>
+                <p>Structs, enums, generics, inputs, queries, namespaces, and name clashes, each against its exact output. Then real <code>#[model]</code>s with every kind of relation, a <code>#[morph]</code> enum, a join row, a JSON column, and secrets.</p>
+            </div>
+            <div class="card">
+                <span class="kicker ok">5 tests</span>
+                <h3>The TypeScript, compiled and run</h3>
+                <p>Both layouts pass <code>tsc</code> with <code>strict</code>, <code>noUncheckedIndexedAccess</code>, <code>exactOptionalPropertyTypes</code>, and no DOM types. Node then runs the helpers and checks every URL. Mistakes are checked too: they must fail to compile.</p>
+            </div>
+            <div class="card">
+                <span class="kicker ok">7 + 9 tests</span>
+                <h3>The routes and the files</h3>
+                <p>Naming, filtering, reserved words such as <code>delete</code>, and packages mounted under a prefix. Then writing, checking, cleaning, the command, and the environment.</p>
+            </div>
+        </div>
+        <p class="note">Beyond the suite, a scratch application shaped like the starter ran the real binary: generate, check, edit a model, watch the check fail, and start locally to see the files rewritten.</p>
+    </div>
+</section>
+
+<section class="band status" id="status">
+    <div class="wrap">
+        <div class="head">
+            <p class="eyebrow">Where it stands</p>
+            <h2>Early, and working.</h2>
+            <p class="lead">Everything on this page runs today from the repository. It isn't on crates.io yet, so for now it installs from git.</p>
+        </div>
+        <div class="cols-2">
+            <div class="card done">
+                <h3><span class="kicker ok">works today</span></h3>
+                <ul>
+                    <li>Types for models, inputs, queries, enums, generics, and page props</li>
+                    <li>Route helpers, as a file per module or as one file</li>
+                    <li><code>ts:generate</code>, <code>--check</code>, and configuration from <code>.env</code></li>
+                    <li><code>Bridge</code> for packages, <code>contribute!</code>, and the manifest</li>
+                </ul>
+            </div>
+            <div class="card todo">
+                <h3><span class="kicker warn">not yet</span></h3>
+                <ul>
+                    <li>A release on crates.io. The crate there is a <code>0.0.1</code> placeholder</li>
+                    <li>A run in an application made by <code>laravel new</code>, or on Windows. So far it has run in applications of the same shape, built by hand</li>
+                    <li>The admin panel using it</li>
+                    <li>A Vite plugin</li>
+                    <li>Types from other crates, such as <code>chrono</code>, without <code>#[ts(type = "..")]</code></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+</main>
+
+<footer>
+    <div class="wrap cols-2">
+        <div>
+            <h2>Try it.</h2>
+            <p>Run the tests, then generate the blog on this page and read the files. The README has the rest.</p>
+            <p>MIT. An independent package, not affiliated with Laravel.</p>
+        </div>
+        <figure class="code">
+            <figcaption><span class="dot sh"></span><b>Terminal</b></figcaption>
+            <pre><code><span class="prompt">$</span> git clone https://github.com/n7olkachev/laravel-rust-typescript-bridge
+<span class="prompt">$</span> cd laravel-rust-typescript-bridge
+<span class="prompt">$</span> npm install   <span class="c"># tsc, which the tests use</span>
+<span class="prompt">$</span> cargo test
+<span class="prompt">$</span> cargo run --example blog -- /tmp/blog-ts</code></pre>
+        </figure>
+    </div>
+</footer>
+
+<script>
+(function () {
+    document.querySelector('.theme').addEventListener('click', function () {
+        var root = document.documentElement;
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('bridge-theme', next); } catch (error) {}
+    });
+
+    // A small highlighter: each rule is tried where the last token ended.
+    var word = [/[A-Za-z_$][\w$]*/y, null];
+    var rust = [
+        [/\/\/[^\n]*/y, 'c'],
+        [/#!?\[[^\]\n]*\]/y, 'a'],
+        [/"(?:\\.|[^"\\\n])*"/y, 's'],
+        [/\b(?:pub|struct|enum|fn|let|mut|use|mod|impl|for|in|if|else|match|return|async|await|crate|super|where|as|const|static|trait|type|move|dyn)\b/y, 'k'],
+        [/\b(?:[A-Z][A-Za-z0-9]*|i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|str|usize)\b/y, 't'],
+        [/[a-z_][a-z0-9_]*!/y, 'm'],
+        [/\b\d[\d_]*\b/y, 'n'],
+        word
+    ];
+    var ts = [
+        [/\/\/[^\n]*/y, 'c'],
+        [/\/\*[\s\S]*?\*\//y, 'c'],
+        [/'(?:\\.|[^'\\\n])*'/y, 's'],
+        [/"(?:\\.|[^"\\\n])*"/y, 's'],
+        [/`(?:\\.|[^`\\])*`/y, 's'],
+        [/\b(?:import|export|from|type|interface|const|let|function|return|default|as|extends|namespace|declare|readonly|new|typeof|keyof|if|else)\b/y, 'k'],
+        [/\b(?:string|number|boolean|unknown|bigint|never|null|undefined|void|true|false)\b/y, 'b'],
+        [/\b[A-Z][A-Za-z0-9]*\b/y, 't'],
+        [/\b\d+\b/y, 'n'],
+        word
+    ];
+    var rules = { rust: rust, ts: ts, tsx: ts };
+    var escape = function (text) {
+        return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    };
+
+    document.querySelectorAll('pre code[class^="language-"]').forEach(function (block) {
+        var set = rules[block.className.slice('language-'.length)];
+        if (!set) {
+            return;
+        }
+        var source = block.textContent;
+        var html = '';
+        var at = 0;
+        while (at < source.length) {
+            var matched = false;
+            for (var index = 0; index < set.length; index += 1) {
+                var rule = set[index][0];
+                rule.lastIndex = at;
+                var found = rule.exec(source);
+                if (found && found[0].length > 0) {
+                    html += set[index][1] ? '<span class="' + set[index][1] + '">' + escape(found[0]) + '</span>' : escape(found[0]);
+                    at += found[0].length;
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                html += escape(source.charAt(at));
+                at += 1;
+            }
+        }
+        block.innerHTML = html;
+    });
+})();
+</script>
+</body>
+</html>

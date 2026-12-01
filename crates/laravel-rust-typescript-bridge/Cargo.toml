@@ -1,0 +1,29 @@
+[package]
+name = "laravel-rust-typescript-bridge"
+description = "TypeScript types and route helpers for Laravel for Rust, generated from your models, inputs, and routes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[features]
+default = ["macros", "laravel"]
+macros = ["dep:laravel-rust-typescript-bridge-macros"]
+laravel = ["dep:laravel-rust"]
+
+[dependencies]
+inventory = "0.3"
+laravel-rust = { version = "0.1", default-features = false, optional = true }
+laravel-rust-typescript-bridge-macros = { version = "0.1.0", path = "../laravel-rust-typescript-bridge-macros", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+laravel-rust = { version = "0.1", features = ["database-sqlite", "inertia"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
