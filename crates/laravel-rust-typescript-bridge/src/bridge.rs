@@ -11,9 +11,10 @@ use thiserror::Error;
 use crate::emit_routes::{
     RoutesEmitConfig, emit_modular_routes, emit_runtime_body, emit_runtime_file, emit_single_file_routes_body,
 };
-use crate::emit_types::{DEFAULT_HEADER, Int64Mode, TypesEmitConfig, emit_types_body, emit_types_file};
+use crate::emit_types::{DEFAULT_HEADER, Int64Mode, TypePrinter, TypesEmitConfig, emit_types_body, emit_types_file};
 use crate::ir::{BridgeManifest, RouteDef, TypeDef};
 use crate::routes::{FRAMEWORK_HANDLERS, RouteFilter, RouteTree, build_route_tree};
+use crate::signature::{SignatureReader, recorded};
 use crate::ts_trait::{NameConflict, TypeCollector, TypeScript, discover_all, discover_crate};
 
 /// The name of the file that holds the types and routes as data.
@@ -201,8 +202,19 @@ pub struct Bridge {
     layout: OutputLayout,
     include_types: bool,
     include_routes: bool,
+    route_types: bool,
     emit_manifest: bool,
     clean_stale: bool,
+}
+
+/// What a bridge emits: the declared types, the exported routes with what their handlers take
+/// and answer with, and what stands in the way.
+struct Output {
+    defs: Vec<TypeDef>,
+    routes: RouteTree,
+    conflicts: Vec<NameConflict>,
+    /// The Rust types that the routes' handlers name, and that have no TypeScript type.
+    untyped: Vec<String>,
 }
 
 impl Default for Bridge {
@@ -223,6 +235,7 @@ impl Bridge {
             layout: OutputLayout::Modular,
             include_types: true,
             include_routes: true,
+            route_types: true,
             emit_manifest: false,
             clean_stale: true,
         }
@@ -405,6 +418,16 @@ impl Bridge {
         self
     }
 
+    /// Whether a route is exported with the types of what its handler takes and answers with,
+    /// when the handler's signature was read. It is by default, as long as the types are written.
+    ///
+    /// A signature is read from each handler that a `#[typed]` function registers, and from each
+    /// that is passed to [`typed`](crate::typed()).
+    pub fn route_types(mut self, enabled: bool) -> Self {
+        self.route_types = enabled;
+        self
+    }
+
     /// Add lines to the top of every file, after the line that says the file is generated. For
     /// example, `/* eslint-disable */`.
     pub fn header(mut self, lines: impl AsRef<str>) -> Self {
@@ -458,31 +481,52 @@ impl Bridge {
 
     // --- Results ---
 
-    fn defs(&self) -> Vec<TypeDef> {
-        if self.include_types {
-            self.collector.defs().values().cloned().collect()
-        } else {
-            Vec::new()
-        }
-    }
-
-    fn route_tree(&self) -> RouteTree {
-        if self.include_routes {
+    /// The types and the routes to emit. The types that the exported routes' handlers take and
+    /// answer with are added to the bridge's own.
+    fn output(&self) -> Output {
+        let mut routes = if self.include_routes {
             build_route_tree(&self.routes, &self.route_filter)
         } else {
             RouteTree::default()
+        };
+        let mut collector = self.collector.clone();
+        let mut untyped = Vec::new();
+
+        if self.include_types && self.route_types {
+            let mut reader = SignatureReader::new(&mut collector);
+            routes.for_each_mut(&mut |route| {
+                if route.signature.is_none() {
+                    route.signature = recorded(&route.handler).map(|signature| reader.read(&signature));
+                }
+            });
+            untyped.extend(reader.into_unresolved());
+        } else {
+            // Without the types, a route has nothing to name what it takes.
+            routes.for_each_mut(&mut |route| route.signature = None);
+        }
+
+        Output {
+            defs: if self.include_types {
+                collector.defs().values().cloned().collect()
+            } else {
+                Vec::new()
+            },
+            routes,
+            conflicts: collector.conflicts().to_vec(),
+            untyped,
         }
     }
 
     /// The types and the exported routes as data, for tools that read them instead of TypeScript.
     pub fn manifest(&self) -> BridgeManifest {
-        let mut routes = Vec::new();
-        collect_routes(&self.route_tree(), &mut routes);
+        self.output().manifest()
+    }
 
-        BridgeManifest {
-            types: self.defs(),
-            routes,
-        }
+    /// The Rust types that the exported routes' handlers take or answer with, and that have no
+    /// TypeScript type, by their paths. Each is `unknown` in its route's types until it derives
+    /// `TypeScript`.
+    pub fn untyped(&self) -> Vec<String> {
+        self.output().untyped
     }
 
     /// Generate the files' contents, without writing them.
@@ -491,12 +535,14 @@ impl Bridge {
     ///
     /// Fails when two Rust types would be exported under the same TypeScript name.
     pub fn generate(&self) -> Result<GeneratedFiles, BridgeError> {
-        if self.include_types && !self.collector.conflicts().is_empty() {
-            return Err(BridgeError::DuplicateTypeNames(self.collector.conflicts().to_vec()));
+        let output = self.output();
+        if self.include_types && !output.conflicts.is_empty() {
+            return Err(BridgeError::DuplicateTypeNames(output.conflicts));
         }
 
-        let defs = self.defs();
-        let routes = self.route_tree();
+        let defs = &output.defs;
+        let routes = &output.routes;
+        let printer = TypePrinter::new(defs, &self.types_config);
         let header = &self.types_config.header;
         let mut files = BTreeMap::new();
 
@@ -505,12 +551,12 @@ impl Bridge {
                 let extension = &self.routes_config.import_extension;
                 let mut index = String::new();
                 if !defs.is_empty() {
-                    files.insert(PathBuf::from("types.ts"), emit_types_file(&defs, &self.types_config));
+                    files.insert(PathBuf::from("types.ts"), emit_types_file(defs, &self.types_config));
                     index.push_str(&format!("export * from './types{extension}';\n"));
                 }
                 if !routes.is_empty() {
                     files.insert(PathBuf::from("runtime.ts"), emit_runtime_file(&self.routes_config));
-                    files.extend(emit_modular_routes(&routes, &self.routes_config));
+                    files.extend(emit_modular_routes(routes, &self.routes_config, &printer));
                     index.push_str(&format!("export * from './runtime{extension}';\n"));
                     index.push_str(&format!(
                         "export {{ default as routes }} from './routes/index{extension}';\n"
@@ -521,9 +567,9 @@ impl Bridge {
                 }
             }
             OutputLayout::SingleFile => {
-                let types = emit_types_body(&defs, &self.types_config);
+                let types = emit_types_body(defs, &self.types_config);
                 let mut sections = vec![types.as_str()];
-                let routes_body = emit_single_file_routes_body(&routes, &self.routes_config);
+                let routes_body = emit_single_file_routes_body(routes, &self.routes_config, &printer);
                 if !routes.is_empty() {
                     sections.push(emit_runtime_body());
                     sections.push(&routes_body);
@@ -536,7 +582,7 @@ impl Bridge {
         }
 
         if self.emit_manifest {
-            let manifest = serde_json::to_string_pretty(&self.manifest())? + "\n";
+            let manifest = serde_json::to_string_pretty(&output.manifest())? + "\n";
             files.insert(PathBuf::from(MANIFEST), manifest);
         }
 
@@ -636,6 +682,18 @@ impl Bridge {
             "{report}Generate the TypeScript in `{}` again.",
             dir.display()
         );
+    }
+}
+
+impl Output {
+    fn manifest(&self) -> BridgeManifest {
+        let mut routes = Vec::new();
+        collect_routes(&self.routes, &mut routes);
+
+        BridgeManifest {
+            types: self.defs.clone(),
+            routes,
+        }
     }
 }
 

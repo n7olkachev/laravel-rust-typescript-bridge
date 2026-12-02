@@ -725,6 +725,48 @@ pub enum RouteTargetKind {
     Closure,
 }
 
+/// What a route's handler answers with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RouteResponse {
+    /// JSON, as `Json<T>` and `Created<T>` answer with.
+    Json {
+        /// The type that's serialized.
+        ty: TypeRef,
+    },
+    /// Nothing, as `NoContent` answers with.
+    Empty,
+    /// Text, as a `String` answers with.
+    Text,
+    /// An Inertia page.
+    Page,
+    /// A redirect.
+    Redirect,
+    /// HTML, as a view answers with.
+    Html,
+    /// Something that the handler's signature doesn't describe, such as a `Response`.
+    #[default]
+    Unknown,
+}
+
+/// What a route's handler takes from a request and answers with, as its signature says.
+///
+/// The bridge reads it from the handlers that a `#[typed]` function registers, and from those
+/// passed to [`typed`](crate::typed()).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteSignature {
+    /// The type of the request's input, which the handler takes as a `Valid<T>`, a
+    /// `ValidRequest<T>`, or a `Json<T>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<TypeRef>,
+    /// The type of the query string, which the handler takes as a `Query<T>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<TypeRef>,
+    /// What the handler answers with.
+    #[serde(default)]
+    pub response: RouteResponse,
+}
+
 /// A route of the application.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouteDef {
@@ -746,6 +788,9 @@ pub struct RouteDef {
     /// The parameters of the domain, then of the URI, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<RouteParamDef>,
+    /// What the handler takes and answers with, when the bridge has read its signature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<RouteSignature>,
 }
 
 /// Everything a [`Bridge`](crate::Bridge) emits, as data.

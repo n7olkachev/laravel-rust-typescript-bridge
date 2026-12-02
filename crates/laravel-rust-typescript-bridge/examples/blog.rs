@@ -1,4 +1,5 @@
-//! A small blog exported to TypeScript: its models, form inputs, page props, and routes.
+//! A small blog exported to TypeScript: its models, form inputs, page props, and routes, each
+//! with the types of what its handler takes and answers with.
 //!
 //! ```shell
 //! cargo run --example blog -- /tmp/blog-ts            # a file per route module
@@ -6,14 +7,18 @@
 //! ```
 
 use laravel::Application;
+use laravel::auth::{Authenticatable, RememberToken};
 use laravel::config::Env;
 use laravel::hash::PasswordHash;
-use laravel::model::{BelongsTo, BelongsToMany, HasMany, model};
+use laravel::http::{Created, NoContent};
+use laravel::inertia::{self, Page, props};
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, create, model, update};
 use laravel::pagination::Paginator;
-use laravel::routing::{Resource, Router};
+use laravel::prelude::*;
+use laravel::routing::resource;
 use laravel::time::Timestamp;
 use laravel::validation::Sometimes;
-use laravel_rust_typescript_bridge::{Bridge, TypeScript};
+use laravel_rust_typescript_bridge::{Bridge, TypeScript, typed};
 use serde::{Deserialize, Serialize};
 
 /// Where a post is in its life.
@@ -27,7 +32,7 @@ pub enum PostStatus {
 
 /// Someone who writes posts.
 #[model]
-#[derive(TypeScript)]
+#[derive(Authenticatable, TypeScript)]
 pub struct User {
     pub id: i64,
     pub name: String,
@@ -35,6 +40,8 @@ pub struct User {
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     #[has_many]
@@ -70,7 +77,7 @@ pub struct Post {
 
 /// The form that creates a post.
 #[laravel::input(fills = Post)]
-#[validate(anyone)]
+#[validate(authenticated)]
 #[derive(TypeScript)]
 pub struct StorePost {
     #[validate(required, max_length(255))]
@@ -83,7 +90,7 @@ pub struct StorePost {
 
 /// The form that edits a post, which sends only the fields that changed.
 #[laravel::input(fills = Post)]
-#[validate(anyone)]
+#[validate(authenticated)]
 #[derive(TypeScript)]
 pub struct UpdatePost {
     #[validate(required, max_length(255))]
@@ -119,44 +126,169 @@ pub struct PostsShowProps {
 }
 
 mod handlers {
+    use super::*;
+
+    /// The blog's pages, which Inertia renders, and the forms that they submit.
     pub mod posts {
-        pub async fn index() {}
-        pub async fn create() {}
-        pub async fn store() {}
-        pub async fn show() {}
-        pub async fn edit() {}
-        pub async fn update() {}
-        pub async fn destroy() {}
-        pub async fn publish() {}
+        use super::*;
+
+        pub async fn index(Query(filters): Query<PostFilters>) -> laravel::Result<Page> {
+            let mut posts = Post::query().filter(Post::title.contains(&filters.search));
+            if let Some(status) = filters.status {
+                posts = posts.filter(Post::status.eq(status));
+            }
+            let posts = posts.order_by(Post::created_at.desc()).paginate(15).await?;
+
+            Ok(inertia::render(
+                "Posts/Index",
+                PostsIndexProps {
+                    posts,
+                    can_create: true,
+                },
+            ))
+        }
+
+        pub async fn create() -> Page {
+            inertia::render("Posts/Create", ())
+        }
+
+        pub async fn store(
+            Authenticated(user): Authenticated<User>,
+            Valid(input): Valid<StorePost>,
+        ) -> laravel::Result<Redirect> {
+            let slug = input.title.slug();
+            let post = create!(Post {
+                user: &user,
+                slug,
+                ..input
+            })
+            .await?;
+
+            Ok(redirect!(show, &post))
+        }
+
+        pub async fn show(post: Post) -> laravel::Result<Page> {
+            let related = Post::query()
+                .filter(Post::user_id.eq(post.user_id) & Post::id.ne(post.id))
+                .limit(3)
+                .get()
+                .await?;
+
+            Ok(inertia::render("Posts/Show", PostsShowProps { post, related }))
+        }
+
+        pub async fn edit(post: Post) -> Page {
+            inertia::render("Posts/Edit", props! { post })
+        }
+
+        pub async fn update(mut post: Post, Valid(input): Valid<UpdatePost>) -> laravel::Result<Redirect> {
+            update!(post { ..input }).await?;
+
+            Ok(redirect!(show, &post))
+        }
+
+        pub async fn destroy(post: Post) -> laravel::Result<Redirect> {
+            post.delete().await?;
+
+            Ok(redirect!(index))
+        }
+
+        pub async fn publish(mut post: Post) -> laravel::Result<Redirect> {
+            update!(post {
+                status: PostStatus::Published,
+                published_at: laravel::now(),
+            })
+            .await?;
+
+            Ok(Redirect::back())
+        }
     }
 
     pub mod tags {
-        pub async fn show() {}
+        use super::*;
+
+        pub async fn show(tag: Tag) -> Page {
+            inertia::render("Tags/Show", props! { tag })
+        }
     }
 
     pub mod archive {
-        pub async fn index() {}
+        use super::*;
+
+        pub async fn index() -> Page {
+            inertia::render("Archive", ())
+        }
+    }
+
+    /// The same posts as JSON, for a client that isn't a page of the blog.
+    pub mod api {
+        use super::*;
+
+        pub mod posts {
+            use super::*;
+
+            pub async fn index(Query(filters): Query<PostFilters>) -> laravel::Result<Json<Paginator<Post>>> {
+                let posts = Post::query()
+                    .filter(Post::title.contains(&filters.search))
+                    .order_by(Post::created_at.desc())
+                    .paginate(15)
+                    .await?;
+
+                Ok(Json(posts))
+            }
+
+            pub async fn show(post: Post) -> Json<Post> {
+                Json(post)
+            }
+
+            pub async fn store(
+                Authenticated(user): Authenticated<User>,
+                Valid(input): Valid<StorePost>,
+            ) -> laravel::Result<Created<Post>> {
+                let slug = input.title.slug();
+                let post = create!(Post {
+                    user: &user,
+                    slug,
+                    ..input
+                })
+                .await?;
+
+                Ok(Created(post))
+            }
+
+            pub async fn update(mut post: Post, Valid(input): Valid<UpdatePost>) -> laravel::Result<Json<Post>> {
+                update!(post { ..input }).await?;
+
+                Ok(Json(post))
+            }
+
+            pub async fn destroy(post: Post) -> laravel::Result<NoContent> {
+                post.delete().await?;
+
+                Ok(NoContent)
+            }
+        }
     }
 }
 
-fn routes(route: &mut Router) {
+/// The pages. `#[typed]` reads the signature of each handler that the function registers.
+#[typed]
+fn web(route: &mut Router) {
     use handlers::{archive, posts, tags};
 
     route.inertia("/", "Home");
-    route.resource(
-        "posts",
-        Resource::new()
-            .index(posts::index)
-            .create(posts::create)
-            .store(posts::store)
-            .show(posts::show)
-            .edit(posts::edit)
-            .update(posts::update)
-            .destroy(posts::destroy),
-    );
+    resource!(posts);
     route.post("/posts/{post}/publish", posts::publish);
     route.get("/tags/{tag:slug}", tags::show);
     route.get("/archive/{year?}/{month?}", archive::index);
+}
+
+/// The API, under `/api`.
+#[typed]
+fn api(route: &mut Router) {
+    use handlers::api::posts;
+
+    resource!(posts::{index, show, store, update, destroy});
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -167,7 +299,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Application::configure()
         .replace_env(Env::default())
         .with_routing(|routing, _| {
-            routing.web(routes);
+            routing.web(web).api(api);
         })
         .create();
 

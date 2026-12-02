@@ -220,6 +220,7 @@ b.grad { display: inline-block; }
 .code .n { color: #f29e74; }
 .code .a { color: #c9a0f0; }
 .code .m { color: #7aa2f7; }
+.code .e { color: #f2937c; }
 .code .ok { color: #7ddc9a; }
 .code .bad { color: #f6a15c; }
 .code .dim { color: var(--code-muted); }
@@ -316,7 +317,7 @@ details .inner { padding: 4px 20px 16px; }
 .status .ask li::before { background: var(--ts); }
 
 footer { padding: 64px 0 76px; border-top: 1px solid var(--line); }
-footer .cols-2 { align-items: center; }
+footer .cols-2 { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center; }
 footer p { margin: 0; color: var(--muted); font-size: .92rem; }
 footer h2 { margin-bottom: 14px; }
 footer p + p { margin-top: 10px; }
@@ -329,7 +330,7 @@ footer p + p { margin-top: 10px; }
     .via { height: 46px; }
     .via::before { inset: 0 auto 0 50%; border-top: 0; border-left: 1px dashed var(--muted); }
     .via span { transform: rotate(90deg); }
-    .cols-2, .cols-3, .split, .checked { grid-template-columns: minmax(0, 1fr); }
+    .cols-2, footer .cols-2, .cols-3, .split, .checked { grid-template-columns: minmax(0, 1fr); }
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .stat { padding: 26px 20px; }
     .stat:nth-child(odd) { border-left: 0; padding-left: 0; }
@@ -361,6 +362,7 @@ footer p + p { margin-top: 10px; }
         <nav aria-label="Sections">
             <a href="#types">Types</a>
             <a href="#routes">Routes</a>
+            <a href="#handlers">Handlers</a>
             <a href="#sync">In sync</a>
             <a href="#packages">Packages</a>
             <a href="#inside">Inside</a>
@@ -380,7 +382,7 @@ footer p + p { margin-top: 10px; }
         <div class="hero-text">
             <p class="eyebrow">Laravel for Rust <span class="to">→</span> <span class="ts">TypeScript</span></p>
             <h1>Your Rust types and routes, <span class="grad">as TypeScript.</span></h1>
-            <p class="lead">Derive <code>TypeScript</code> on a model, a form, or a page's props, and run one command. The frontend gets the type and a typed helper for every route, generated from the Rust code, so the two can't drift apart.</p>
+            <p class="lead">Derive <code>TypeScript</code> on a model, a form, or a page's props, and run one command. The frontend gets the type, and a helper for every route that knows what the route takes and answers with. All of it is generated from the Rust code, so the two can't drift apart.</p>
             <div class="chips">
                 <span class="chip cmd">cargo run -- ts:generate</span>
                 <span class="chip">v0.1.0</span>
@@ -439,8 +441,8 @@ pub struct Post {
 
 <div class="wrap">
     <div class="stats">
-        <div class="stat"><b class="grad">39</b><span>tests. The generated code is type-checked by strict <code>tsc</code> and run in Node.</span></div>
-        <div class="stat"><b class="grad">0</b><span>dependencies in what's generated: one 328-line runtime file, and your types.</span></div>
+        <div class="stat"><b class="grad">57</b><span>tests. The generated code is type-checked by strict <code>tsc</code> and run in Node.</span></div>
+        <div class="stat"><b class="grad">0</b><span>dependencies in what's generated: one 544-line runtime file, and your types.</span></div>
         <div class="stat"><b class="grad">40 / 40</b><span>of the admin panel's wire types generate. 37 match its hand-written file exactly.</span></div>
         <div class="stat"><b class="grad">1</b><span>command, <code>ts:generate</code>, and <code>--check</code> to fail CI when the files are stale.</span></div>
     </div>
@@ -497,7 +499,7 @@ export default function Show({ post }: { post: Post }) {
             <figure class="code">
                 <figcaption><span class="dot rust"></span><b>Rust</b></figcaption>
                 <pre><code class="language-rust">#[laravel::input(fills = Post)]
-#[validate(anyone)]
+#[validate(authenticated)]
 #[derive(TypeScript)]
 pub struct UpdatePost {
     #[validate(required, max_length(255))]
@@ -640,14 +642,16 @@ export interface PostsIndexProps {
         <div class="split">
             <figure class="code">
                 <figcaption><span class="dot ts"></span><b>routes/posts.ts</b><span class="tag">generated</span></figcaption>
-                <pre><code class="language-ts">type update$Args = { post: RouteParam } | [post: RouteParam] | RouteParam;
+                <pre><code class="language-ts">type show$Args = { post: RouteParam } | [post: RouteParam] | RouteParam;
 /**
- * `PUT|PATCH /posts/{post}`
+ * `GET|HEAD /posts/{post}`
  *
- * @see blog::handlers::posts::update
+ * Renders an Inertia page.
+ *
+ * @see blog::handlers::posts::show
  */
-const update = /* @__PURE__ */ defineRoute&lt;update$Args, ['put', 'patch']&gt;(
-    ['put', 'patch'],
+const show = /* @__PURE__ */ defineRoute&lt;show$Args, ['get', 'head']&gt;(
+    ['get', 'head'],
     '/posts/{post}',
     null,
     [['post', 'id']],
@@ -726,7 +730,128 @@ index({ mergeQuery: { page: 2 } });  // { url: '/posts?status=draft&amp;page=2',
     </div>
 </section>
 
-<section class="band" id="sync">
+<section class="band" id="handlers">
+    <div class="wrap">
+        <div class="head">
+            <p class="eyebrow">Handlers</p>
+            <h2>A route knows what it takes and answers with.</h2>
+            <p class="lead">A handler's signature already says it: the input it validates, the query string it reads, and what it returns. Put <code>#[typed]</code> on the function that registers your routes, and each helper carries those types. The handlers stay as they are.</p>
+        </div>
+
+        <div class="stack">
+            <figure class="code">
+                <figcaption><span class="dot rust"></span><b>Rust</b><span class="tag">the API's routes, and two of its handlers</span></figcaption>
+                <pre><code class="language-rust">/// The API, under `/api`.
+#[typed]
+fn api(route: &amp;mut Router) {
+    use handlers::api::posts;
+
+    resource!(posts::{index, show, store, update, destroy});
+}
+
+pub async fn index(Query(filters): Query&lt;PostFilters&gt;) -&gt; laravel::Result&lt;Json&lt;Paginator&lt;Post&gt;&gt;&gt; {
+    let posts = Post::query()
+        .filter(Post::title.contains(&amp;filters.search))
+        .order_by(Post::created_at.desc())
+        .paginate(15)
+        .await?;
+
+    Ok(Json(posts))
+}
+
+pub async fn store(
+    Authenticated(user): Authenticated&lt;User&gt;,
+    Valid(input): Valid&lt;StorePost&gt;,
+) -&gt; laravel::Result&lt;Created&lt;Post&gt;&gt; {
+    let slug = input.title.slug();
+    let post = create!(Post {
+        user: &amp;user,
+        slug,
+        ..input
+    })
+    .await?;
+
+    Ok(Created(post))
+}</code></pre>
+            </figure>
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>routes/api/posts.ts</b><span class="tag">generated</span></figcaption>
+                <pre><code class="language-ts">/**
+ * `GET|HEAD /api/posts`
+ *
+ * Reads `PostFilters` from the query string. Answers with `Paginator&lt;Post&gt;`.
+ *
+ * @see blog::handlers::api::posts::index
+ */
+const index = /* @__PURE__ */ defineRoute&lt;never, ['get', 'head'], { query: PostFilters; output: Paginator&lt;Post&gt; }&gt;(
+    ['get', 'head'],
+    '/api/posts',
+    null,
+    [],
+);
+
+/**
+ * `POST /api/posts`
+ *
+ * Takes `StorePost`. Answers with `Post`.
+ *
+ * @see blog::handlers::api::posts::store
+ */
+const store = /* @__PURE__ */ defineRoute&lt;never, ['post'], { input: StorePost; output: Post }&gt;(
+    ['post'],
+    '/api/posts',
+    null,
+    [],
+);</code></pre>
+            </figure>
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>What TypeScript knows</b><span class="tag">each type and each error as tsc reported it</span></figcaption>
+                <pre><code class="language-ts">import { destroy, index, show, store, update } from './routes/api/posts';
+import { send } from './index';
+import type { RouteInput, RouteOutput, RouteQuery } from './index';
+
+// What comes back is what the handler returns, and what goes in is what it validates.
+const page = await send(index({ query: { status: 'draft' } }));                            // Paginator&lt;Post&gt;
+const post = await send(show(1));                                                          // Post
+const created = await send(store(), { title: 'Hello', body: 'First!', status: 'draft' });  // Post
+const saved = await send(update.patch(created), { title: 'Renamed' });                     // Post
+const nothing = await send(destroy(saved));                                                // void
+
+// The types alone, for a form or a cache.
+type Form = RouteInput&lt;typeof store&gt;;     // StorePost
+type Filters = RouteQuery&lt;typeof index&gt;;  // PostFilters
+type Answer = RouteOutput&lt;typeof show&gt;;   // Post
+
+// What the handler wouldn't take doesn't compile.
+await send(store(), { title: 'Hello' });
+// ✗ Type '{ title: string; }' is missing the following properties from type 'StorePost': body, status
+index({ query: { status: 'deleted' } });
+// ✗ Type '"deleted"' is not assignable to type 'PostStatus | null | undefined'.</code></pre>
+            </figure>
+        </div>
+
+        <div class="cols-3" style="margin-top: 26px">
+            <div class="card">
+                <span class="kicker">#[typed]</span>
+                <h3>On the routes, not on the handlers</h3>
+                <p>The attribute goes on the function that registers routes, and reads every handler that's passed there: to <code>get</code> or <code>post</code>, in a group, or to <code>resource!</code>. One handler alone goes through <code>typed(..)</code>.</p>
+            </div>
+            <div class="card">
+                <span class="kicker ts">impl IntoResponse</span>
+                <h3>What a handler really returns</h3>
+                <p>The bridge asks Rust for the name of each type once the handler has compiled. So <code>laravel::Result</code>, a status beside a body, and even <code>impl IntoResponse</code> are read through to the JSON inside.</p>
+            </div>
+            <div class="card">
+                <span class="kicker ok">end to end</span>
+                <h3>Checked against a running application</h3>
+                <p>A test serves a real application, and Node calls it through these helpers: a page of posts, a validation error, a CSRF token. Each answer is compared with the generated types.</p>
+            </div>
+        </div>
+        <p class="note">An Inertia form takes the same types, as <code>useForm&lt;RouteInput&lt;typeof store&gt;&gt;</code>. A page's props aren't in its handler's signature, so the route of a page says that it renders one, and no more.</p>
+    </div>
+</section>
+
+<section class="band soft" id="sync">
     <div class="wrap">
         <div class="head">
             <p class="eyebrow">Staying in sync</p>
@@ -773,7 +898,7 @@ index({ mergeQuery: { page: 2 } });  // { url: '/posts?status=draft&amp;page=2',
     </div>
 </section>
 
-<section class="band soft" id="packages">
+<section class="band" id="packages">
     <div class="wrap">
         <div class="head">
             <p class="eyebrow">For packages</p>
@@ -843,7 +968,7 @@ routes.show_record.url({ slug: 'users', id: 7 });
     </div>
 </section>
 
-<section class="band" id="inside">
+<section class="band soft" id="inside">
     <div class="wrap">
         <div class="head">
             <p class="eyebrow">Under the hood</p>
@@ -855,6 +980,7 @@ routes.show_record.url({ slug: 'users', id: 7 });
             <div class="col">
                 <div class="node in"><code>#[derive(TypeScript)]</code><span>Reads serde's and Laravel's attributes, at compile time.</span></div>
                 <div class="node in"><code>Application::routes()</code><span>The table that <code>route:list</code> prints.</span></div>
+                <div class="node in"><code>#[typed]</code><span>Each handler's signature, as its route is registered.</span></div>
             </div>
             <div class="arrow" aria-hidden="true">→</div>
             <div class="node"><code>ir</code><span>Types and routes as data.</span></div>
@@ -872,17 +998,19 @@ routes.show_record.url({ slug: 'users', id: 7 });
                 <table class="table">
                     <thead><tr><th>File</th><th>What it does</th><th class="num">Lines</th></tr></thead>
                     <tbody>
-                        <tr><td><code>macros/src/lib.rs</code></td><td>The derive. It reads the attributes and emits a description of the type.</td><td class="num">1,450</td></tr>
-                        <tr><td><code>src/ir.rs</code></td><td>Types and routes as data: what the derive describes and the manifest holds.</td><td class="num">758</td></tr>
-                        <tr><td><code>src/ts_trait.rs</code></td><td>The <code>TypeScript</code> trait, discovery, and the standard library's and Laravel's types.</td><td class="num">571</td></tr>
-                        <tr><td><code>src/emit_types.rs</code></td><td>Data to <code>types.ts</code>.</td><td class="num">561</td></tr>
-                        <tr><td><code>src/routes.rs</code></td><td>Which routes are exported, and what each is called.</td><td class="num">530</td></tr>
-                        <tr><td><code>src/emit_routes.rs</code></td><td>Named routes to route files.</td><td class="num">460</td></tr>
-                        <tr><td><code>src/runtime.ts</code></td><td>What ships into the output: URLs, query strings, and forms.</td><td class="num">328</td></tr>
-                        <tr><td><code>src/bridge.rs</code></td><td><code>Bridge</code>: collect, generate, write, check, and clean.</td><td class="num">733</td></tr>
-                        <tr><td><code>src/laravel_ext.rs</code></td><td>The provider, the config, <code>ts:generate</code>, and <code>contribute!</code>.</td><td class="num">368</td></tr>
-                        <tr><td><code>tests/</code></td><td>36 tests in five files, and the application they share.</td><td class="num">2,861</td></tr>
-                        <tr><td><code>examples/blog.rs</code></td><td>The blog on this page.</td><td class="num">188</td></tr>
+                        <tr><td><code>macros/src/lib.rs</code></td><td>The derive. It reads the attributes and emits a description of the type.</td><td class="num">1,496</td></tr>
+                        <tr><td><code>macros/src/typed.rs</code></td><td><code>#[typed]</code>. It passes each handler that a function registers to the bridge.</td><td class="num">130</td></tr>
+                        <tr><td><code>src/ir.rs</code></td><td>Types and routes as data: what the derive describes and the manifest holds.</td><td class="num">803</td></tr>
+                        <tr><td><code>src/ts_trait.rs</code></td><td>The <code>TypeScript</code> trait, discovery, and the standard library's and Laravel's types.</td><td class="num">603</td></tr>
+                        <tr><td><code>src/emit_types.rs</code></td><td>Data to <code>types.ts</code>.</td><td class="num">674</td></tr>
+                        <tr><td><code>src/routes.rs</code></td><td>Which routes are exported, and what each is called.</td><td class="num">541</td></tr>
+                        <tr><td><code>src/signature.rs</code></td><td>A handler's signature, from the names of its types to their TypeScript.</td><td class="num">941</td></tr>
+                        <tr><td><code>src/emit_routes.rs</code></td><td>Named routes to route files.</td><td class="num">584</td></tr>
+                        <tr><td><code>src/runtime.ts</code></td><td>What ships into the output: URLs, query strings, forms, and <code>send</code>.</td><td class="num">544</td></tr>
+                        <tr><td><code>src/bridge.rs</code></td><td><code>Bridge</code>: collect, generate, write, check, and clean.</td><td class="num">791</td></tr>
+                        <tr><td><code>src/laravel_ext.rs</code></td><td>The provider, the config, <code>ts:generate</code>, and <code>contribute!</code>.</td><td class="num">384</td></tr>
+                        <tr><td><code>tests/</code></td><td>48 tests in 7 files, and the application they share.</td><td class="num">4,090</td></tr>
+                        <tr><td><code>examples/blog.rs</code></td><td>The blog on this page.</td><td class="num">320</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -890,6 +1018,10 @@ routes.show_record.url({ slug: 'users', id: 7 });
                 <li>
                     <h3>Opt in per type, found automatically</h3>
                     <p>The derive registers each type, and the command exports the <code>app</code> crate's types with everything they refer to. Nothing parses source files.</p>
+                </li>
+                <li>
+                    <h3>Signatures, named by the compiler</h3>
+                    <p><code>#[typed]</code> passes each handler to a function that is generic over the handler's arguments and over what it returns. Rust infers them, and gives each a name, which is all the bridge needs to find its TypeScript.</p>
                 </li>
                 <li>
                     <h3>A runtime instead of generated logic</h3>
@@ -908,14 +1040,14 @@ routes.show_record.url({ slug: 'users', id: 7 });
     </div>
 </section>
 
-<section class="band soft" id="verified">
+<section class="band" id="verified">
     <div class="wrap">
         <div class="head">
             <p class="eyebrow">What's been proven</p>
             <h2>Tested the way it's used.</h2>
             <p class="lead">The tests don't stop at comparing strings. They hand the generated files to the TypeScript compiler and to Node, and they use real models and a real application.</p>
         </div>
-        <div class="cols-3">
+        <div class="cols-2">
             <div class="card">
                 <span class="kicker ok">12 + 3 tests</span>
                 <h3>The types, exactly</h3>
@@ -931,8 +1063,13 @@ routes.show_record.url({ slug: 'users', id: 7 });
                 <h3>The routes and the files</h3>
                 <p>Naming, filtering, reserved words such as <code>delete</code>, and packages mounted under a prefix. Then writing, checking, cleaning, the command, and the environment.</p>
             </div>
+            <div class="card">
+                <span class="kicker ok">11 + 1 tests</span>
+                <h3>The handlers, and a running application</h3>
+                <p>Each kind of signature that the bridge reads, against what its route carries. Then a real application with a database, validation, and sessions is served, and Node sends it requests through the generated helpers, comparing each answer with the generated types.</p>
+            </div>
         </div>
-        <p class="note">Beyond the suite, a scratch application shaped like the starter ran the real binary: generate, check, edit a model, watch the check fail, and start locally to see the files rewritten.</p>
+        <p class="note">Beyond the suite, a scratch application shaped like the starter ran the real binary: generate, check, edit a model, watch the check fail, and start locally to see the files rewritten. It served its API to the generated client, too.</p>
     </div>
 </section>
 
@@ -949,6 +1086,7 @@ routes.show_record.url({ slug: 'users', id: 7 });
                 <ul>
                     <li>Types for models, inputs, queries, enums, generics, and page props</li>
                     <li>Route helpers, as a file per module or as one file</li>
+                    <li>What each route takes and answers with, from its handler's signature, and <code>send</code></li>
                     <li><code>ts:generate</code>, <code>--check</code>, and configuration from <code>.env</code></li>
                     <li><code>Bridge</code> for packages, <code>contribute!</code>, and the manifest</li>
                 </ul>
@@ -959,6 +1097,7 @@ routes.show_record.url({ slug: 'users', id: 7 });
                     <li>A release on crates.io. The crate there is a <code>0.0.1</code> placeholder</li>
                     <li>A run in an application made by <code>laravel new</code>, or on Windows. So far it has run in applications of the same shape, built by hand</li>
                     <li>The admin panel using it</li>
+                    <li>The props of an Inertia page as its route's output: a <code>Page</code> doesn't say what it holds</li>
                     <li>A Vite plugin</li>
                     <li>Types from other crates, such as <code>chrono</code>, without <code>#[ts(type = "..")]</code></li>
                 </ul>
@@ -1009,12 +1148,13 @@ routes.show_record.url({ slug: 'users', id: 7 });
         word
     ];
     var ts = [
+        [/\/\/ ✗[^\n]*/y, 'e'],
         [/\/\/[^\n]*/y, 'c'],
         [/\/\*[\s\S]*?\*\//y, 'c'],
         [/'(?:\\.|[^'\\\n])*'/y, 's'],
         [/"(?:\\.|[^"\\\n])*"/y, 's'],
         [/`(?:\\.|[^`\\])*`/y, 's'],
-        [/\b(?:import|export|from|type|interface|const|let|function|return|default|as|extends|namespace|declare|readonly|new|typeof|keyof|if|else)\b/y, 'k'],
+        [/\b(?:import|export|from|type|interface|const|let|function|return|default|as|extends|namespace|declare|readonly|new|typeof|keyof|if|else|await|async)\b/y, 'k'],
         [/\b(?:string|number|boolean|unknown|bigint|never|null|undefined|void|true|false)\b/y, 'b'],
         [/\b[A-Z][A-Za-z0-9]*\b/y, 't'],
         [/\b\d+\b/y, 'n'],

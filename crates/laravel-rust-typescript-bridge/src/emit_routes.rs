@@ -1,13 +1,16 @@
 //! Emits Wayfinder-style route helpers: the `runtime.ts` they share, and either a module per
 //! handler module (`routes/posts.ts`) or one nested `routes` object.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use crate::emit_types::{DEFAULT_HEADER, PRINT_WIDTH, format_property_key, is_valid_ts_identifier, quote_ts_string};
-use crate::ir::{HttpMethod, RouteDef, RouteParamDef};
+use crate::emit_types::{
+    DEFAULT_HEADER, PRINT_WIDTH, TypeImports, TypePrinter, format_property_key, is_valid_ts_identifier, quote_ts_string,
+};
+use crate::ir::{HttpMethod, RouteDef, RouteParamDef, RouteResponse, RouteSignature, TypeRef};
 use crate::routes::{ResolvedRoute, RouteTree, is_js_reserved};
+use crate::signature::is_unknown;
 
 /// Configuration for emitting route helpers.
 #[derive(Debug, Clone)]
@@ -84,12 +87,17 @@ impl Imports {
 }
 
 /// Emit a file per route module: `routes/index.ts`, `routes/posts.ts`, `routes/admin/users.ts`.
+/// A file imports the types that its routes take and answer with from `types.ts`.
 ///
 /// Returns each file's contents by its path under the output directory.
-pub fn emit_modular_routes(tree: &RouteTree, config: &RoutesEmitConfig) -> BTreeMap<PathBuf, String> {
+pub(crate) fn emit_modular_routes(
+    tree: &RouteTree,
+    config: &RoutesEmitConfig,
+    types: &TypePrinter<'_>,
+) -> BTreeMap<PathBuf, String> {
     let mut files = BTreeMap::new();
     if !tree.is_empty() {
-        emit_modular_node(tree, &[], config, &mut files);
+        emit_modular_node(tree, &[], config, types, &mut files);
     }
     files
 }
@@ -104,6 +112,7 @@ fn emit_modular_node(
     node: &RouteTree,
     path: &[String],
     config: &RoutesEmitConfig,
+    types: &TypePrinter<'_>,
     files: &mut BTreeMap<PathBuf, String>,
 ) {
     let mut file = PathBuf::from("routes");
@@ -122,7 +131,7 @@ fn emit_modular_node(
 
     let extension = &config.import_extension;
     let depth = file.components().count() - 1;
-    let runtime = format!("{}runtime{extension}", "../".repeat(depth));
+    let above = "../".repeat(depth);
 
     let mut out = String::new();
     if !config.header.is_empty() {
@@ -140,14 +149,49 @@ fn emit_modular_node(
     if node.routes.keys().any(|name| node.children.contains_key(name)) {
         imports.value("mergeRouteGroup");
     }
-    imports.write(&mut out, &runtime);
+    imports.write(&mut out, &format!("{above}runtime{extension}"));
+
+    // The routes are written first, to learn which types they name. A type that has the name of
+    // something else in the file is imported under another name.
+    let mut reserved: BTreeSet<String> = ["defineRoute", "mergeRouteGroup", "RouteParam", "__routes"]
+        .map(str::to_owned)
+        .into();
+    for name in node.routes.keys() {
+        let local = local_ident(name);
+        reserved.extend([format!("{local}$Args"), format!("{local}$group")]);
+        reserved.insert(local);
+    }
+    reserved.extend(node.children.keys().map(|name| format!("__mod_{name}")));
+    let mut type_imports = TypeImports::new(reserved);
+
+    let mut routes = String::new();
+    // What the module exports: each name, and the local binding that holds it.
+    let mut exports: Vec<(String, String)> = Vec::new();
+    for (name, resolved) in &node.routes {
+        routes.push('\n');
+        let mut local = local_ident(name);
+        emit_route(&mut routes, resolved, &local, config, &mut |ty| {
+            types.print_importing(ty, &mut type_imports)
+        });
+        if node.children.contains_key(name) {
+            // The route shares its name with a module, so one export holds both.
+            let merged = format!("{local}$group");
+            let _ = writeln!(
+                routes,
+                "const {merged} = /* @__PURE__ */ mergeRouteGroup({local}, __mod_{name});"
+            );
+            local = merged;
+        }
+        exports.push((name.clone(), local));
+    }
+    type_imports.write(&mut out, &format!("{above}types{extension}"), &config.indent);
 
     // Each module of this module is a file of its own, imported as an object of its routes.
     let mut modules: Vec<(&String, String)> = Vec::new();
     for (name, child) in &node.children {
         let mut child_path = path.to_vec();
         child_path.push(name.clone());
-        emit_modular_node(child, &child_path, config, files);
+        emit_modular_node(child, &child_path, config, types, files);
 
         let local = format!("__mod_{name}");
         let from = if is_directory(name, child) {
@@ -158,24 +202,8 @@ fn emit_modular_node(
         let _ = writeln!(out, "import {local} from '{from}';");
         modules.push((name, local));
     }
+    out.push_str(&routes);
 
-    // What the module exports: each name, and the local binding that holds it.
-    let mut exports: Vec<(String, String)> = Vec::new();
-    for (name, resolved) in &node.routes {
-        out.push('\n');
-        let mut local = local_ident(name);
-        emit_route(&mut out, resolved, &local, config);
-        if node.children.contains_key(name) {
-            // The route shares its name with a module, so one export holds both.
-            let merged = format!("{local}$group");
-            let _ = writeln!(
-                out,
-                "const {merged} = /* @__PURE__ */ mergeRouteGroup({local}, __mod_{name});"
-            );
-            local = merged;
-        }
-        exports.push((name.clone(), local));
-    }
     for (name, local) in modules {
         if !node.routes.contains_key(name) {
             exports.push((name.clone(), local));
@@ -221,29 +249,41 @@ fn emit_modular_node(
 }
 
 /// Emit every route as one nested object, `export const routes = { posts: { show, .. } }`, for a
-/// file that also holds the runtime.
-pub fn emit_single_file_routes_body(tree: &RouteTree, config: &RoutesEmitConfig) -> String {
+/// file that also holds the runtime and the types.
+pub(crate) fn emit_single_file_routes_body(
+    tree: &RouteTree,
+    config: &RoutesEmitConfig,
+    types: &TypePrinter<'_>,
+) -> String {
     let mut out = String::new();
     if tree.is_empty() {
         return out;
     }
 
-    emit_flat_routes(&mut out, tree, &[], config);
+    emit_flat_routes(&mut out, tree, &[], config, types);
     out.push_str("export const routes = ");
     emit_nested_object(&mut out, tree, &[], config, 0);
     out.push_str(";\n");
     out
 }
 
-fn emit_flat_routes(out: &mut String, node: &RouteTree, path: &[String], config: &RoutesEmitConfig) {
+fn emit_flat_routes(
+    out: &mut String,
+    node: &RouteTree,
+    path: &[String],
+    config: &RoutesEmitConfig,
+    types: &TypePrinter<'_>,
+) {
     for (name, resolved) in &node.routes {
-        emit_route(out, resolved, &flat_ident(path, name), config);
+        emit_route(out, resolved, &flat_ident(path, name), config, &mut |ty| {
+            types.print(ty)
+        });
         out.push('\n');
     }
     for (name, child) in &node.children {
         let mut child_path = path.to_vec();
         child_path.push(name.clone());
-        emit_flat_routes(out, child, &child_path, config);
+        emit_flat_routes(out, child, &child_path, config, types);
     }
 }
 
@@ -292,11 +332,71 @@ fn emit_nested_object(out: &mut String, node: &RouteTree, path: &[String], confi
     let _ = write!(out, "{pad}}}");
 }
 
+/// What a route takes and answers with, as TypeScript: the members of the type that the route's
+/// helper carries, and what the helper's documentation says of them.
+#[derive(Default)]
+struct SignatureText {
+    members: Vec<String>,
+    sentences: Vec<String>,
+}
+
+impl SignatureText {
+    fn of(signature: &RouteSignature, print: &mut dyn FnMut(&TypeRef) -> String) -> Self {
+        let mut text = Self::default();
+        // A type that is `unknown` says nothing, so the helper doesn't carry it.
+        let mut known = |ty: &TypeRef| (!is_unknown(ty)).then(|| print(ty));
+
+        if let Some(input) = signature.input.as_ref().and_then(&mut known) {
+            text.sentences.push(format!("Takes `{input}`."));
+            text.members.push(format!("input: {input}"));
+        }
+        if let Some(query) = signature.query.as_ref().and_then(&mut known) {
+            text.sentences.push(format!("Reads `{query}` from the query string."));
+            text.members.push(format!("query: {query}"));
+        }
+        match &signature.response {
+            RouteResponse::Json { ty } => match known(ty) {
+                Some(output) => {
+                    text.sentences.push(format!("Answers with `{output}`."));
+                    text.members.push(format!("output: {output}"));
+                }
+                None => text.sentences.push("Answers with JSON.".to_owned()),
+            },
+            RouteResponse::Empty => {
+                text.sentences.push("Answers with no content.".to_owned());
+                text.members.push("output: void".to_owned());
+            }
+            RouteResponse::Text => {
+                text.sentences.push("Answers with text.".to_owned());
+                text.members.push("output: string".to_owned());
+            }
+            RouteResponse::Page => text.sentences.push("Renders an Inertia page.".to_owned()),
+            RouteResponse::Redirect => text.sentences.push("Redirects.".to_owned()),
+            RouteResponse::Html => text.sentences.push("Answers with HTML.".to_owned()),
+            RouteResponse::Unknown => {}
+        }
+
+        text
+    }
+}
+
 /// Emit one route helper as the binding `local`: a function that returns the route's URL and
-/// method, with `.url()`, a function per method, `.form`, and the route's `definition`.
-fn emit_route(out: &mut String, resolved: &ResolvedRoute, local: &str, config: &RoutesEmitConfig) {
+/// method, with `.url()`, a function per method, `.form`, and the route's `definition`. The
+/// helper carries the types of what the route takes and answers with, which `print` writes.
+fn emit_route(
+    out: &mut String,
+    resolved: &ResolvedRoute,
+    local: &str,
+    config: &RoutesEmitConfig,
+    print: &mut dyn FnMut(&TypeRef) -> String,
+) {
     let route = &resolved.route;
     let indent = &config.indent;
+    let signature = route
+        .signature
+        .as_ref()
+        .map(|signature| SignatureText::of(signature, print))
+        .unwrap_or_default();
 
     // The type of the route's parameters, which the helper takes before its options.
     let params_type = if route.params.is_empty() {
@@ -328,6 +428,17 @@ fn emit_route(out: &mut String, resolved: &ResolvedRoute, local: &str, config: &
     if let Some(domain) = &route.domain {
         let _ = writeln!(out, " *");
         let _ = writeln!(out, " * On the domain `{}`.", domain.replace("*/", "*\\/"));
+    }
+    if !signature.sentences.is_empty() {
+        let _ = writeln!(out, " *");
+        let paragraph = signature.sentences.join(" ").replace("*/", "*\\/");
+        if paragraph.len() + " * ".len() <= PRINT_WIDTH {
+            let _ = writeln!(out, " * {paragraph}");
+        } else {
+            for sentence in &signature.sentences {
+                let _ = writeln!(out, " * {}", sentence.replace("*/", "*\\/"));
+            }
+        }
     }
     let _ = writeln!(out, " *");
     let _ = writeln!(out, " * @see {}", route.handler.replace("*/", "*\\/"));
@@ -361,17 +472,30 @@ fn emit_route(out: &mut String, resolved: &ResolvedRoute, local: &str, config: &
         format!("[{}]", specs.join(", ")),
     ];
 
-    let call = format!("const {local} = /* @__PURE__ */ defineRoute<{params_type}, {methods}>(");
+    let mut generics = vec![params_type, methods];
+    if !signature.members.is_empty() {
+        generics.push(format!("{{ {} }}", signature.members.join("; ")));
+    }
+
+    let define = format!("const {local} = /* @__PURE__ */ defineRoute<");
+    let call = format!("{define}{}>(", generics.join(", "));
     let one_line = format!("{call}{});", arguments.join(", "));
     if one_line.len() <= PRINT_WIDTH {
         let _ = writeln!(out, "{one_line}");
-    } else {
-        let _ = writeln!(out, "{call}");
-        for argument in &arguments {
-            let _ = writeln!(out, "{indent}{argument},");
-        }
-        let _ = writeln!(out, ");");
+        return;
     }
+    if call.len() <= PRINT_WIDTH {
+        let _ = writeln!(out, "{call}");
+    } else {
+        // TypeScript takes no comma after the last of a call's type arguments.
+        let _ = writeln!(out, "{define}");
+        let _ = writeln!(out, "{indent}{}", generics.join(&format!(",\n{indent}")));
+        let _ = writeln!(out, ">(");
+    }
+    for argument in &arguments {
+        let _ = writeln!(out, "{indent}{argument},");
+    }
+    let _ = writeln!(out, ");");
 }
 
 /// The methods a route's helper offers. A route for any method offers them all.

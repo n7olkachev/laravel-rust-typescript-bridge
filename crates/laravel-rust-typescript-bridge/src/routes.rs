@@ -90,6 +90,7 @@ pub fn parse_route(
         target: target_of(handler, uri),
         middleware: middleware.to_vec(),
         params,
+        signature: None,
     }
 }
 
@@ -207,6 +208,16 @@ pub(crate) struct RouteTree {
 impl RouteTree {
     pub(crate) fn is_empty(&self) -> bool {
         self.routes.is_empty() && self.children.is_empty()
+    }
+
+    /// Visit every route of the module and of the modules inside it, in order.
+    pub(crate) fn for_each_mut(&mut self, visit: &mut impl FnMut(&mut RouteDef)) {
+        for resolved in self.routes.values_mut() {
+            visit(&mut resolved.route);
+        }
+        for child in self.children.values_mut() {
+            child.for_each_mut(visit);
+        }
     }
 
     fn insert(&mut self, modules: &[String], name: String, route: RouteDef) {

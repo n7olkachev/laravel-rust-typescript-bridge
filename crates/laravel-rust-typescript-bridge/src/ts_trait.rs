@@ -31,7 +31,7 @@ pub struct NameConflict {
 ///
 /// Visiting a type registers its definition and visits the types of its fields, each once, so
 /// types that refer to themselves or to each other are safe.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct TypeCollector {
     visited: HashSet<String>,
     defs: BTreeMap<(Option<String>, String), TypeDef>,
@@ -230,22 +230,42 @@ pub trait TypeScript {
     }
 }
 
-/// A derived type's entry in the registry that [`discover_crate`] reads.
+/// A derived type's entry in the registry, which [`discover_crate`] reads, and which finds the
+/// types that a handler's signature names.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct TypeRegistration {
     pub crate_name: &'static str,
     pub module_path: &'static str,
     pub name: &'static str,
+    /// Whether discovery registers the type. A type with `#[ts(no_register)]` is still found by
+    /// its name.
+    pub discover: bool,
+    /// The type's name as `std::any::type_name` writes it, with a placeholder for each parameter.
+    pub rust_type: fn() -> &'static str,
+    /// How the type is written where it's used, with its parameters as they're declared.
+    pub ts_ref: fn() -> TypeRef,
     pub register: fn(&mut TypeCollector),
 }
 
 inventory::collect!(TypeRegistration);
 
+/// Every derived type in the binary, by its Rust path without its generic arguments, such as
+/// `app::models::Post`.
+pub(crate) fn registered_types() -> HashMap<&'static str, &'static TypeRegistration> {
+    inventory::iter::<TypeRegistration>
+        .into_iter()
+        .map(|entry| {
+            let name = (entry.rust_type)();
+            (name.split('<').next().unwrap_or(name), entry)
+        })
+        .collect()
+}
+
 fn discover(collector: &mut TypeCollector, include: impl Fn(&TypeRegistration) -> bool) {
     let mut entries: Vec<&TypeRegistration> = inventory::iter::<TypeRegistration>
         .into_iter()
-        .filter(|entry| include(entry))
+        .filter(|entry| entry.discover && include(entry))
         .collect();
     entries.sort_unstable_by_key(|entry| (entry.crate_name, entry.module_path, entry.name));
     for entry in entries {
@@ -275,8 +295,10 @@ pub fn discover_all(collector: &mut TypeCollector) {
 // The standard library
 // ---------------------------------------------------------------------------
 
+/// Implements `TypeScript` for types that are one of TypeScript's own, and writes the function
+/// `$names`, which returns each type's name as `std::any::type_name` writes it.
 macro_rules! impl_primitive {
-    ($($ty:ty => $primitive:ident),* $(,)?) => {
+    ($names:ident: $($ty:ty => $primitive:ident),* $(,)?) => {
         $(
             impl TypeScript for $ty {
                 fn ts_ref() -> TypeRef {
@@ -284,10 +306,15 @@ macro_rules! impl_primitive {
                 }
             }
         )*
+
+        pub(crate) fn $names() -> Vec<(&'static str, Primitive)> {
+            vec![$((std::any::type_name::<$ty>(), Primitive::$primitive)),*]
+        }
     };
 }
 
 impl_primitive!(
+    std_primitives:
     bool => Boolean,
     i8 => Number,
     i16 => Number,
@@ -418,13 +445,17 @@ impl_list!(
 );
 
 /// A short array is a tuple of its length, and a long one is a list.
+pub(crate) fn array_type(element: TypeRef, length: usize) -> TypeRef {
+    if length <= 8 {
+        TypeRef::tuple(vec![element; length])
+    } else {
+        TypeRef::array(element)
+    }
+}
+
 impl<T: TypeScript, const N: usize> TypeScript for [T; N] {
     fn ts_ref() -> TypeRef {
-        if N <= 8 {
-            TypeRef::tuple((0..N).map(|_| T::ts_ref()).collect())
-        } else {
-            TypeRef::array(T::ts_ref())
-        }
+        array_type(T::ts_ref(), N)
     }
 
     fn visit_dependencies(collector: &mut TypeCollector) {
@@ -459,7 +490,7 @@ impl<K: TypeScript, V: TypeScript> TypeScript for BTreeMap<K, V> {
 /// A 64-bit integer key is a `string`, because it can't be a `bigint` and may not fit a `number`.
 /// A map keyed by a named type, such as an enum, is a `Partial<Record<K, V>>`, because it rarely
 /// holds a value for every key.
-fn map_type(key: TypeRef, value: TypeRef) -> TypeRef {
+pub(crate) fn map_type(key: TypeRef, value: TypeRef) -> TypeRef {
     match key {
         TypeRef::Primitive {
             primitive: Primitive::Int64 | Primitive::UInt64 | Primitive::Int128 | Primitive::UInt128,
@@ -523,11 +554,12 @@ impl TypeScript for serde_json::Map<String, serde_json::Value> {
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "laravel")]
-mod laravel_impls {
+pub(crate) mod laravel_impls {
     use super::*;
 
     // Dates, decimals, and identifiers all serialize as strings.
     impl_primitive!(
+        laravel_primitives:
         laravel::time::Timestamp => String,
         laravel::time::ZonedDateTime => String,
         laravel::time::civil::Date => String,

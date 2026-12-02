@@ -2,6 +2,8 @@
 //!
 //! Depend on `laravel-rust-typescript-bridge` instead of using this crate directly.
 
+mod typed;
+
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
@@ -11,6 +13,39 @@ use syn::{
     Attribute, Data, DataEnum, DataStruct, DeriveInput, Expr, Fields, GenericArgument, GenericParam, Ident, LitBool,
     LitStr, Meta, Path, PathArguments, Token, Type, TypePath, parse_macro_input,
 };
+
+/// Export the routes that a function registers with the types of what their handlers take and
+/// answer with.
+///
+/// Put it on the function that registers your routes. Each handler's signature is read as its
+/// route is registered: the input that a `Valid<T>` validates, the query string that a `Query<T>`
+/// reads, and the JSON that a `Json<T>` or a `Created<T>` answers with.
+///
+/// ```ignore
+/// use laravel::prelude::*;
+/// use laravel_rust_typescript_bridge::typed;
+///
+/// #[typed]
+/// pub fn routes(route: &mut Router) {
+///     route.get("/posts", posts::index);
+///     route.post("/posts", posts::store);
+///     resource!(comments);
+/// }
+/// ```
+///
+/// The attribute finds the handlers that are passed by name to `get`, `post`, `put`, `patch`,
+/// `delete`, `options`, `any`, `on`, and `fallback`, to a `Resource`'s actions, and to
+/// `resource!`. Where it doesn't find a handler, pass the handler through the function `typed`:
+/// `route.get("/health", typed(health::show))`.
+///
+/// `#[typed(crate = "path")]` names the bridge's crate, when it's a dependency under another name.
+#[proc_macro_attribute]
+pub fn typed(arguments: TokenStream, item: TokenStream) -> TokenStream {
+    match typed::expand(arguments.into(), item.into()) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.into_compile_error().into(),
+    }
+}
 
 /// Derive `TypeScript` for a struct or enum so `laravel-rust-typescript-bridge` can emit
 /// TypeScript declarations for it and discover it automatically.
@@ -296,8 +331,10 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         }
     };
 
-    // Discovery registers the type with its parameters replaced by the placeholders.
-    let registration = if container.no_register || has_const_params {
+    // The registry holds the type with its parameters replaced by the placeholders. Discovery
+    // registers it from there, and a handler's signature finds it there by its name.
+    let discover = !container.no_register;
+    let registration = if has_const_params {
         TokenStream2::new()
     } else {
         let arguments = input.generics.params.iter().map(|param| match param {
@@ -323,6 +360,15 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
                     crate_name: ::core::env!("CARGO_CRATE_NAME"),
                     module_path: ::core::module_path!(),
                     name: #ts_name,
+                    discover: #discover,
+                    rust_type: || {
+                        #(#placeholder_defs)*
+                        ::core::any::type_name::<#rust_ident #arguments>()
+                    },
+                    ts_ref: || {
+                        #(#placeholder_defs)*
+                        <#rust_ident #arguments as #crate_path::TypeScript>::ts_ref()
+                    },
                     register: |__ts_collector: &mut #crate_path::TypeCollector| {
                         #(#placeholder_defs)*
                         <#rust_ident #arguments as #crate_path::TypeScript>::visit_dependencies(__ts_collector);

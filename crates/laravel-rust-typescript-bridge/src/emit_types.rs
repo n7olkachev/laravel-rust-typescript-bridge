@@ -86,28 +86,13 @@ pub fn emit_types_file(defs: &[TypeDef], config: &TypesEmitConfig) -> String {
 /// Laravel's own shapes, such as `Paginator<T>`, come first, then the other types by name, then
 /// each namespace.
 pub fn emit_types_body(defs: &[TypeDef], config: &TypesEmitConfig) -> String {
-    let mut root: Vec<&TypeDef> = Vec::new();
-    let mut namespaces: BTreeMap<&str, Vec<&TypeDef>> = BTreeMap::new();
-    for def in defs {
-        match def.namespace.as_deref() {
-            Some(namespace) if !namespace.is_empty() => namespaces.entry(namespace).or_default().push(def),
-            _ => root.push(def),
-        }
-    }
+    let (mut root, mut namespaces) = by_namespace(defs);
     root.sort_by_key(|def| (def.source != TypeSource::Builtin, &def.name));
     for defs in namespaces.values_mut() {
         defs.sort_by_key(|def| &def.name);
     }
 
-    let emitter = Emitter {
-        config,
-        root: root.iter().map(|def| (def.name.as_str(), *def)).collect(),
-        namespaces: namespaces
-            .iter()
-            .map(|(namespace, defs)| (*namespace, defs.iter().map(|def| def.name.as_str()).collect()))
-            .collect(),
-        shadowed: RefCell::default(),
-    };
+    let emitter = Emitter::new(defs, config);
 
     let mut out = String::new();
     for def in &root {
@@ -147,6 +132,108 @@ pub fn emit_types_body(defs: &[TypeDef], config: &TypesEmitConfig) -> String {
     out
 }
 
+/// The declarations outside any namespace, and those of each namespace.
+fn by_namespace(defs: &[TypeDef]) -> (Vec<&TypeDef>, BTreeMap<&str, Vec<&TypeDef>>) {
+    let mut root: Vec<&TypeDef> = Vec::new();
+    let mut namespaces: BTreeMap<&str, Vec<&TypeDef>> = BTreeMap::new();
+    for def in defs {
+        match def.namespace.as_deref() {
+            Some(namespace) if !namespace.is_empty() => namespaces.entry(namespace).or_default().push(def),
+            _ => root.push(def),
+        }
+    }
+    (root, namespaces)
+}
+
+/// The names that a file imports from the file of types, for the types that are written in it.
+#[derive(Debug, Default)]
+pub(crate) struct TypeImports {
+    /// The names that the file has for something else.
+    reserved: BTreeSet<String>,
+    /// Each imported name, with the name it has in the file.
+    names: BTreeMap<String, String>,
+}
+
+impl TypeImports {
+    /// No imports yet, in a file that has `reserved` for its own names.
+    pub(crate) fn new(reserved: BTreeSet<String>) -> Self {
+        Self {
+            reserved,
+            names: BTreeMap::new(),
+        }
+    }
+
+    /// The name that an import has in the file. A name that the file has for something else is
+    /// imported under another.
+    fn local(&mut self, name: &str) -> String {
+        if let Some(local) = self.names.get(name) {
+            return local.clone();
+        }
+        let mut local = name.to_owned();
+        while self.reserved.contains(&local) {
+            local.push_str("$type");
+        }
+        self.reserved.insert(local.clone());
+        self.names.insert(name.to_owned(), local.clone());
+        local
+    }
+
+    /// Write the import, when there's anything to import, from the module `from`.
+    pub(crate) fn write(&self, out: &mut String, from: &str, indent: &str) {
+        if self.names.is_empty() {
+            return;
+        }
+        let names: Vec<String> = self
+            .names
+            .iter()
+            .map(|(name, local)| {
+                if name == local {
+                    name.clone()
+                } else {
+                    format!("{name} as {local}")
+                }
+            })
+            .collect();
+        let one_line = format!("import type {{ {} }} from '{from}';", names.join(", "));
+        if one_line.len() <= PRINT_WIDTH {
+            let _ = writeln!(out, "{one_line}");
+        } else {
+            let _ = writeln!(out, "import type {{");
+            for name in &names {
+                let _ = writeln!(out, "{indent}{name},");
+            }
+            let _ = writeln!(out, "}} from '{from}';");
+        }
+    }
+}
+
+/// Writes types where they're used outside the file that declares them, such as beside a route.
+pub(crate) struct TypePrinter<'a> {
+    emitter: Emitter<'a>,
+}
+
+impl<'a> TypePrinter<'a> {
+    /// A printer for the types that `defs` declare.
+    pub(crate) fn new(defs: &'a [TypeDef], config: &'a TypesEmitConfig) -> Self {
+        Self {
+            emitter: Emitter::new(defs, config),
+        }
+    }
+
+    /// A type as it's written in the file that declares the types.
+    pub(crate) fn print(&self, ty: &TypeRef) -> String {
+        self.emitter.ty(ty, None)
+    }
+
+    /// A type as it's written in another file, which imports the names that the type needs.
+    pub(crate) fn print_importing(&self, ty: &TypeRef, imports: &mut TypeImports) -> String {
+        self.emitter.imports.replace(Some(std::mem::take(imports)));
+        let text = self.emitter.ty(ty, None);
+        *imports = self.emitter.imports.take().unwrap_or_default();
+        text
+    }
+}
+
 /// What the alias of a type starts with, when a namespace has a type of the same name.
 const ROOT_ALIAS: &str = "Root$";
 
@@ -159,6 +246,24 @@ struct Emitter<'a> {
     /// The types outside any namespace that a namespace referred to past its own type of the
     /// same name.
     shadowed: RefCell<BTreeSet<String>>,
+    /// The imports of the file being written, when it isn't the file that declares the types.
+    imports: RefCell<Option<TypeImports>>,
+}
+
+impl<'a> Emitter<'a> {
+    fn new(defs: &'a [TypeDef], config: &'a TypesEmitConfig) -> Self {
+        let (root, namespaces) = by_namespace(defs);
+        Self {
+            config,
+            root: root.iter().map(|def| (def.name.as_str(), *def)).collect(),
+            namespaces: namespaces
+                .iter()
+                .map(|(namespace, defs)| (*namespace, defs.iter().map(|def| def.name.as_str()).collect()))
+                .collect(),
+            shadowed: RefCell::default(),
+            imports: RefCell::default(),
+        }
+    }
 }
 
 impl Emitter<'_> {
@@ -376,14 +481,22 @@ impl Emitter<'_> {
             }
         });
 
+        // Another file imports the name that the reference starts with: the type's own, or
+        // its namespace's.
+        let mut imports = self.imports.borrow_mut();
+        let mut imported = |name: &str| match imports.as_mut() {
+            Some(imports) if within.is_none() => imports.local(name),
+            _ => name.to_owned(),
+        };
+
         match (namespace, within) {
             (Some(namespace), Some(within)) if namespace == within => name.to_owned(),
-            (Some(namespace), _) => format!("{namespace}.{name}"),
+            (Some(namespace), _) => format!("{}.{name}", imported(namespace)),
             (None, Some(within)) if declares(within) && self.root.contains_key(name) => {
                 self.shadowed.borrow_mut().insert(name.to_owned());
                 format!("{ROOT_ALIAS}{name}")
             }
-            (None, _) => name.to_owned(),
+            (None, _) => imported(name),
         }
     }
 

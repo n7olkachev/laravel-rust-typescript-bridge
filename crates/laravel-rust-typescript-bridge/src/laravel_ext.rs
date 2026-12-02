@@ -76,6 +76,10 @@ pub struct TypeScriptBridgeConfig {
     /// Whether to write the route helpers.
     #[env("TS_BRIDGE_ROUTES", default = true)]
     pub include_routes: bool,
+    /// Whether a route's helper carries the types of what the route's handler takes and answers
+    /// with, when the handler's signature was read.
+    #[env("TS_BRIDGE_ROUTE_TYPES", default = true)]
+    pub route_types: bool,
     /// Export only the routes under these URI prefixes. Defaults to every route.
     #[env("TS_BRIDGE_INCLUDE_PREFIXES", separator = ",")]
     pub include_prefixes: Vec<String>,
@@ -144,6 +148,7 @@ impl TypeScriptBridgeConfig {
             .layout(OutputLayout::parse(&self.layout).unwrap_or_default())
             .include_types(self.include_types)
             .include_routes(self.include_routes)
+            .route_types(self.route_types)
             .relation_aggregates(self.relation_aggregates)
             .int64_mode(Int64Mode::parse(&self.int64_mode).unwrap_or_default())
             .readonly(self.readonly)
@@ -334,6 +339,17 @@ impl GenerateTypeScriptCommand {
         }
         for file in &report.removed {
             console.line(format!("  - {}", file.display()));
+        }
+
+        let untyped = bridge.untyped();
+        if !untyped.is_empty() {
+            console.info(
+                "Some types that the routes' handlers take or return have no TypeScript, so they're `unknown` in \
+                 the routes' types. Derive `TypeScript` on the ones that are yours:",
+            );
+            for ty in &untyped {
+                console.line(format!("  ? {ty}"));
+            }
         }
 
         Ok(0)

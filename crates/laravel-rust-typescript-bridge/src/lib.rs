@@ -60,6 +60,38 @@
 //! `ts:generate --check` fails when the files are out of date, for CI. [`generate_in_local`]
 //! writes them each time the application starts locally.
 //!
+//! # What a route takes and answers with
+//!
+//! A handler's signature says what it takes from a request and what it answers with. Put
+//! [`#[typed]`](macro@typed) on the function that registers your routes, and each route's helper
+//! carries those types:
+//!
+//! ```ignore
+//! use laravel::prelude::*;
+//! use laravel_rust_typescript_bridge::typed;
+//!
+//! #[typed]
+//! pub fn routes(route: &mut Router) {
+//!     route.get("/posts", posts::index);
+//!     route.post("/posts", posts::store);
+//! }
+//!
+//! pub async fn index(Query(filters): Query<PostFilters>) -> laravel::Result<Json<Paginator<Post>>> { .. }
+//!
+//! pub async fn store(Valid(input): Valid<StorePost>) -> laravel::Result<Created<Post>> { .. }
+//! ```
+//!
+//! ```ts
+//! const page = await send(index({ query: { status: 'draft' } })); // Paginator<Post>
+//! const post = await send(store(), { title: 'Hello', status: 'draft' }); // A `StorePost` goes in.
+//!
+//! type Form = RouteInput<typeof store>; // StorePost
+//! ```
+//!
+//! The handlers stay as they are: the bridge reads each one's signature as its route is
+//! registered. [`typed`](fn@typed) does the same for one handler, and
+//! [`ir::RouteSignature`] is what a signature is read into.
+//!
 //! # In a package
 //!
 //! A package with a frontend of its own builds a [`Bridge`] to generate that frontend's types and
@@ -87,6 +119,7 @@ pub mod ir;
 #[cfg(feature = "laravel")]
 mod laravel_ext;
 mod routes;
+mod signature;
 mod ts_trait;
 
 #[doc(hidden)]
@@ -101,8 +134,11 @@ pub use crate::laravel_ext::{
 };
 pub use crate::routes::{RouteFilter, parse_placeholders, parse_route};
 #[doc(hidden)]
+pub use crate::signature::__private;
+pub use crate::signature::{HandlerSignature, TypedHandler, typed};
+#[doc(hidden)]
 pub use crate::ts_trait::TypeRegistration;
 pub use crate::ts_trait::{NameConflict, TypeCollector, TypeScript, discover_all, discover_crate, discover_crates};
 
 #[cfg(feature = "macros")]
-pub use laravel_rust_typescript_bridge_macros::TypeScript;
+pub use laravel_rust_typescript_bridge_macros::{TypeScript, typed};

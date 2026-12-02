@@ -4,18 +4,58 @@ export type QueryValue = string | number | boolean | null | undefined | QueryVal
 
 export type QueryParams = Record<string, QueryValue>;
 
-export type RouteQueryOptions = {
+/**
+ * What a route takes and answers with, as its handler's signature says: the request's input, the
+ * query string, and the JSON of the response. A route has a key for each that its handler names.
+ */
+export type RouteTypes = { input?: unknown; query?: unknown; output?: unknown };
+
+/** A type, alone or with other keys beside its own. */
+type WithOthers<T> = T | (T & { [key: string]: unknown });
+
+/** The query parameters of a route's options: the ones its handler reads, typed, and any others. */
+export type RouteQueryOptions<TTypes extends RouteTypes = RouteTypes> = {
     /** Query parameters to add to the URL. */
-    query?: QueryParams;
+    query?: TTypes extends { query: infer TQuery } ? WithOthers<TQuery> : QueryParams;
     /** Query parameters to merge into the current page's query string. A `null` removes a parameter. */
-    mergeQuery?: QueryParams;
+    mergeQuery?: TTypes extends { query: infer TQuery }
+        ? WithOthers<{ [TKey in keyof TQuery]?: TQuery[TKey] | null }>
+        : QueryParams;
 };
 
 /** A URL and the method that requests it. Inertia's `<Link>`, `router`, and `useForm` accept one. */
-export type RouteDefinition<TMethod extends HttpMethod = HttpMethod> = {
+export type RouteDefinition<TMethod extends HttpMethod = HttpMethod, TTypes extends RouteTypes = RouteTypes> = {
     url: string;
     method: TMethod;
+    /** Never set. It carries the route's types, for `RouteInput`, `RouteQuery`, and `RouteOutput`. */
+    readonly '~types'?: TTypes;
 };
+
+/** The types that a route's helper, or what the helper returns, carries. */
+type TypesOf<T> = T extends { readonly '~types'?: infer TTypes } ? NonNullable<TTypes> : never;
+
+/**
+ * The input that a route takes: the type that its handler validates the request into. It's
+ * `unknown` for a route whose handler doesn't say.
+ *
+ * ```ts
+ * const form = useForm<RouteInput<typeof store>>({ title: '', body: '' });
+ * ```
+ */
+export type RouteInput<T> = TypesOf<T> extends { input: infer TInput } ? TInput : unknown;
+
+/** The query string that a route's handler reads, or any query parameters for one that doesn't say. */
+export type RouteQuery<T> = TypesOf<T> extends { query: infer TQuery } ? TQuery : QueryParams;
+
+/**
+ * What a route answers with: the JSON that its handler returns, `string` for text, and `void`
+ * for no content. It's `unknown` for a route whose handler doesn't say, or answers with a page.
+ *
+ * ```ts
+ * const post: RouteOutput<typeof show> = await response.json();
+ * ```
+ */
+export type RouteOutput<T> = TypesOf<T> extends { output: infer TOutput } ? TOutput : unknown;
 
 /** The `action` and `method` of an HTML form, as in `<form {...update.form(post)}>`. */
 export type RouteFormDefinition<TMethod extends 'get' | 'post' = 'get' | 'post'> = {
@@ -30,35 +70,44 @@ export type RouteParam<TKey extends string = 'id'> = string | number | { [K in T
 export type RouteParamSpec = readonly [name: string, key: string, wildcard?: boolean];
 
 /** The arguments of a route's helpers: the route's parameters, when it has any, then the options. */
-export type RouteArgs<TParams = never> = [TParams] extends [never]
-    ? [options?: RouteQueryOptions]
+export type RouteArgs<TParams = never, TTypes extends RouteTypes = RouteTypes> = [TParams] extends [never]
+    ? [options?: RouteQueryOptions<TTypes>]
     : undefined extends TParams
-      ? [args?: Exclude<TParams, undefined>, options?: RouteQueryOptions]
-      : [args: TParams, options?: RouteQueryOptions];
+      ? [args?: Exclude<TParams, undefined>, options?: RouteQueryOptions<TTypes>]
+      : [args: TParams, options?: RouteQueryOptions<TTypes>];
 
 /** The method an HTML form sends for a route's method: any method but `GET` goes through `POST`. */
 export type FormMethod<TMethod extends HttpMethod> = TMethod extends 'get' | 'head' | 'options' ? 'get' : 'post';
 
 /** `route.form(..)`, and `route.form.patch(..)` for each method an HTML form can submit. */
-export type RouteFormHelper<TParams, TMethods extends readonly HttpMethod[]> = {
-    (...args: RouteArgs<TParams>): RouteFormDefinition<FormMethod<TMethods[0]>>;
+export type RouteFormHelper<
+    TParams,
+    TMethods extends readonly HttpMethod[],
+    TTypes extends RouteTypes = RouteTypes,
+> = {
+    (...args: RouteArgs<TParams, TTypes>): RouteFormDefinition<FormMethod<TMethods[0]>>;
 } & {
     [TMethod in Exclude<TMethods[number], 'head' | 'options'>]: (
-        ...args: RouteArgs<TParams>
+        ...args: RouteArgs<TParams, TTypes>
     ) => RouteFormDefinition<FormMethod<TMethod>>;
 };
 
-/** A route: call it for its URL and method, or use `.url(..)`, `.get(..)`, and `.form(..)`. */
-export type RouteHelper<TParams, TMethods extends readonly HttpMethod[]> = {
-    (...args: RouteArgs<TParams>): RouteDefinition<TMethods[0]>;
+/**
+ * A route: call it for its URL and method, or use `.url(..)`, `.get(..)`, and `.form(..)`. It
+ * carries the types of what the route takes and answers with, when its handler's signature says.
+ */
+export type RouteHelper<TParams, TMethods extends readonly HttpMethod[], TTypes extends RouteTypes = RouteTypes> = {
+    (...args: RouteArgs<TParams, TTypes>): RouteDefinition<TMethods[0], TTypes>;
     /** The route's methods and its URI pattern. */
     readonly definition: { readonly methods: TMethods; readonly url: string };
     /** The route's URL. */
-    url(...args: RouteArgs<TParams>): string;
+    url(...args: RouteArgs<TParams, TTypes>): string;
     /** The `action` and `method` of an HTML form that submits to the route. */
-    form: RouteFormHelper<TParams, TMethods>;
+    form: RouteFormHelper<TParams, TMethods, TTypes>;
+    /** Never set. It carries the route's types, for `RouteInput`, `RouteQuery`, and `RouteOutput`. */
+    readonly '~types'?: TTypes;
 } & {
-    [TMethod in TMethods[number]]: (...args: RouteArgs<TParams>) => RouteDefinition<TMethod>;
+    [TMethod in TMethods[number]]: (...args: RouteArgs<TParams, TTypes>) => RouteDefinition<TMethod, TTypes>;
 };
 
 let routeBase = '';
@@ -256,14 +305,19 @@ export function buildRouteUrl(
 
 /**
  * Define a route's helper from its methods, its URI and domain patterns, and its parameters.
- * The generated route files call this once per route.
+ * The generated route files call this once per route, with the types of what the route takes
+ * and answers with.
  */
-export function defineRoute<TParams, TMethods extends readonly [HttpMethod, ...HttpMethod[]]>(
+export function defineRoute<
+    TParams,
+    TMethods extends readonly [HttpMethod, ...HttpMethod[]],
+    TTypes extends RouteTypes = RouteTypes,
+>(
     methods: TMethods,
     uri: string,
     domain: string | null,
     params: readonly RouteParamSpec[],
-): RouteHelper<TParams, TMethods> {
+): RouteHelper<TParams, TMethods, TTypes> {
     // A route without parameters takes its options first.
     const split = (args: unknown[]): [unknown, RouteQueryOptions | undefined] =>
         params.length === 0
@@ -303,7 +357,169 @@ export function defineRoute<TParams, TMethods extends readonly [HttpMethod, ...H
         }
     }
 
-    return helper as unknown as RouteHelper<TParams, TMethods>;
+    return helper as unknown as RouteHelper<TParams, TMethods, TTypes>;
+}
+
+/** The part of the browser's `Response` that `send` reads, so the runtime needs no DOM types. */
+type FetchedResponse = {
+    ok: boolean;
+    status: number;
+    headers: { get(name: string): string | null };
+    text(): Promise<string>;
+};
+
+/** What `send` takes besides a route and its input. */
+export type SendOptions = {
+    /** Headers to send, beside the ones that `send` sets or instead of them. */
+    headers?: Record<string, string>;
+    /** What sends the request, instead of the global `fetch`. */
+    fetch?: (url: string, init: Record<string, unknown>) => Promise<FetchedResponse>;
+    /** Anything else is passed to `fetch`, such as `signal` or `credentials`. */
+    [option: string]: unknown;
+};
+
+/** What `send` takes after a route: the route's input, when its handler takes one, and options. */
+export type SendArgs<TRoute> =
+    TypesOf<TRoute> extends { input: infer TInput }
+        ? [input: TInput, options?: SendOptions]
+        : [input?: unknown, options?: SendOptions];
+
+/** A response that says its request failed, as `send` throws it. */
+export class RouteError extends Error {
+    /** The response's status, such as `422`. */
+    readonly status: number;
+    /** The response's body: parsed, when it's JSON. */
+    readonly data: unknown;
+
+    constructor(status: number, data: unknown) {
+        super(`The request failed with the status ${status}.`);
+        this.name = 'RouteError';
+        this.status = status;
+        this.data = data;
+    }
+
+    /** The messages of each field that failed validation, as a `422` response lists them. */
+    get errors(): Record<string, string[]> {
+        const errors = (this.data as { errors?: unknown } | null | undefined)?.errors;
+        return typeof errors === 'object' && errors !== null ? (errors as Record<string, string[]>) : {};
+    }
+}
+
+type BlobClass = new (...args: never[]) => object;
+
+function isFile(value: unknown): boolean {
+    const blob = (globalThis as { Blob?: BlobClass }).Blob;
+    return blob !== undefined && value instanceof blob;
+}
+
+function hasFile(value: unknown): boolean {
+    if (isFile(value)) {
+        return true;
+    }
+    return typeof value === 'object' && value !== null && Object.values(value).some(hasFile);
+}
+
+type FormDataLike = { append(name: string, value: unknown): void };
+
+function appendFormData(form: FormDataLike, key: string, value: unknown): void {
+    if (value === undefined) {
+        return;
+    }
+    if (value === null || typeof value !== 'object' || isFile(value)) {
+        form.append(key, value === null ? '' : typeof value === 'boolean' ? (value ? '1' : '0') : value);
+    } else if (value instanceof Date) {
+        // As JSON writes a date.
+        form.append(key, value.toISOString());
+    } else {
+        // A list's items are numbered, so an item may be an object of its own.
+        for (const [subKey, item] of Object.entries(value)) {
+            appendFormData(form, `${key}[${subKey}]`, item);
+        }
+    }
+}
+
+/** The token that Laravel puts in the `XSRF-TOKEN` cookie, for the header that sends it back. */
+function xsrfToken(): string | null {
+    const cookies = (globalThis as { document?: { cookie?: string } }).document?.cookie ?? '';
+    for (const cookie of cookies.split(';')) {
+        const separator = cookie.indexOf('=');
+        if (separator !== -1 && cookie.slice(0, separator).trim() === 'XSRF-TOKEN') {
+            try {
+                return decodeURIComponent(cookie.slice(separator + 1).trim());
+            } catch {
+                return null;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Send a route's request with `fetch`, and return what the route answers with: the parsed JSON,
+ * the text, or `undefined` for no content. The input and the answer have the types that the
+ * route's handler takes and returns.
+ *
+ * ```ts
+ * const post = await send(show(1));
+ * const created = await send(store(), { title: 'Hello', body: '..' });
+ * ```
+ *
+ * The input is sent as JSON, as form data when it holds a file, or in the query string of a
+ * `GET` request. A response that isn't successful throws a `RouteError`, which has the
+ * response's `status`, its `data`, and a failed validation's `errors`.
+ */
+export async function send<TRoute extends RouteDefinition>(
+    route: TRoute,
+    ...rest: SendArgs<TRoute>
+): Promise<RouteOutput<TRoute>> {
+    const [input, options = {}] = rest as [input?: unknown, options?: SendOptions];
+    const { headers: extraHeaders, fetch: customFetch, ...init } = options;
+    const fetcher = customFetch ?? (globalThis as { fetch?: NonNullable<SendOptions['fetch']> }).fetch;
+    if (fetcher === undefined) {
+        throw new Error('There is no `fetch` to send the request with. Pass one as the `fetch` option.');
+    }
+
+    const headers: Record<string, string> = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+    // The token goes to the application alone: a URL with an origin of its own doesn't get it.
+    const token = hasOrigin(route.url) ? null : xsrfToken();
+    if (token !== null) {
+        headers['X-XSRF-TOKEN'] = token;
+    }
+
+    let url = route.url;
+    let body: unknown;
+    if (input !== undefined && input !== null) {
+        if (route.method === 'get' || route.method === 'head') {
+            const query = queryParams({ query: input as QueryParams }).slice(1);
+            url += query === '' ? '' : `${url.includes('?') ? '&' : '?'}${query}`;
+        } else if (hasFile(input)) {
+            // `fetch` writes the content type of form data itself, with its boundary.
+            const form = new (globalThis as unknown as { FormData: new () => FormDataLike }).FormData();
+            for (const [key, value] of Object.entries(input)) {
+                appendFormData(form, key, value);
+            }
+            body = form;
+        } else {
+            headers['Content-Type'] = 'application/json';
+            body = JSON.stringify(input);
+        }
+    }
+
+    const response = await fetcher(url, {
+        ...init,
+        method: route.method.toUpperCase(),
+        headers: { ...headers, ...extraHeaders },
+        ...(body === undefined ? {} : { body }),
+    });
+
+    const text = await response.text();
+    const isJson = (response.headers.get('content-type') ?? '').includes('json');
+    const data: unknown = text === '' ? undefined : isJson ? JSON.parse(text) : text;
+    if (!response.ok) {
+        throw new RouteError(response.status, data);
+    }
+
+    return data as RouteOutput<TRoute>;
 }
 
 /**
