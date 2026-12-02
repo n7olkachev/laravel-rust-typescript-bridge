@@ -3,6 +3,9 @@
 
 mod support;
 
+// The bridge under another name, as a dependency that was renamed has.
+extern crate laravel_rust_typescript_bridge as renamed_bridge;
+
 use laravel::Application;
 use laravel::config::Env;
 use laravel::http::{Created, IntoResponse, Method, NoContent};
@@ -163,6 +166,11 @@ pub mod handlers {
         pub async fn plain() -> String {
             String::new()
         }
+
+        /// A handler with a parameter of its own, which its route names.
+        pub async fn defaults<T: Default + serde::Serialize>() -> laravel::http::Json<Vec<T>> {
+            laravel::http::Json(vec![T::default()])
+        }
     }
 }
 
@@ -232,6 +240,13 @@ fn double(number: u8) -> u8 {
 fn other_routes(route: &mut Router) {
     route.get("/wrapped", typed(handlers::elsewhere::wrapped));
     route.get("/plain", handlers::elsewhere::plain);
+    renamed_routes(route);
+}
+
+/// The attribute is told where the bridge is, when it isn't under its own name.
+#[typed(crate = "::renamed_bridge")]
+fn renamed_routes(route: &mut Router) {
+    route.get("/defaults", handlers::elsewhere::defaults::<u8>);
 }
 
 fn app() -> Application {
@@ -361,6 +376,11 @@ fn a_response_is_what_the_handler_returns() {
 fn only_the_handlers_that_are_typed_have_signatures() {
     assert_eq!(signature("elsewhere::wrapped").response, RouteResponse::Text);
     assert_eq!(route("elsewhere::plain").signature, None);
+    // A handler with a parameter is the handler that its route names.
+    assert_eq!(
+        signature("elsewhere::defaults<u8>").response,
+        json(TypeRef::array(TypeRef::number()))
+    );
 
     // A resource's routes are typed for the actions that its module has.
     assert_eq!(
