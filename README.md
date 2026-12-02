@@ -4,7 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Laravel for Rust](https://img.shields.io/badge/Laravel%20for%20Rust-0.1-FF4433.svg)](https://laravel.com/rust)
 
-TypeScript types and route helpers for [Laravel for Rust](https://laravel.com/rust), generated from your Rust code.
+TypeScript for [Laravel for Rust](https://laravel.com/rust), generated from your Rust code: your types, a helper for
+every route, and each route's input and output types.
 
 <p align="center">
   <a href="docs/index.html">
@@ -16,15 +17,26 @@ TypeScript types and route helpers for [Laravel for Rust](https://laravel.com/ru
   </a>
 </p>
 
+<p align="center">
+  <a href="#inputs-and-outputs">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/typed-dark.png" />
+      <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/typed-light.png" />
+      <img alt="The signatures of an API's handlers in Rust, above calls to its routes in TypeScript, where tsc infers each call's type from its handler and rejects an input the handler wouldn't take" src="docs/screenshots/typed-dark.png" width="100%" />
+    </picture>
+  </a>
+</p>
+
 > **A one-page tour:** open [`docs/index.html`](docs/index.html) in a browser. The generated code on it, and in the
 > screenshots here, is the real output of [`examples/blog.rs`](crates/laravel-rust-typescript-bridge/examples/blog.rs).
 
 > **Status:** `0.1.0`, built against `laravel-rust` 0.1.3. It isn't on crates.io yet, where the crate is still a
 > placeholder, so it installs from git.
 
-Your Rust code already says what each model, form, and page's props look like, and where each route is. A frontend that
-writes those out again by hand drifts from them. Derive `TypeScript` on a type, run one command, and the frontend gets
-the type and a helper for every route:
+Your Rust code already says what each model, form, and page's props look like, where each route is, and what each
+handler takes and returns. A frontend that writes those out again by hand drifts from them. Derive `TypeScript` on a
+type, put `#[typed]` on your routes, and run one command. The frontend gets the types, and a helper for every route
+that carries the route's input and output:
 
 ```rust
 #[model]
@@ -46,6 +58,14 @@ pub struct UpdatePost {
     #[validate(required, max_length(255))]
     pub title: Sometimes<String>,
     pub status: Sometimes<PostStatus>,
+}
+
+pub async fn update(post: Post, input: Valid<UpdatePost>) -> laravel::Result<Json<Post>> { .. }
+
+#[typed]
+pub fn routes(route: &mut Router) {
+    route.get("/posts/{post}", posts::show);
+    route.patch("/posts/{post}", posts::update);
 }
 ```
 
@@ -70,28 +90,14 @@ export interface UpdatePost {
 ```
 
 ```tsx
+import { send } from '@/generated';
 import { show, update } from '@/generated/routes/posts';
-import type { Post } from '@/generated';
 
-export default function Edit({ post }: { post: Post }) {
-    return (
-        <>
-            <Link href={show(post)}>{post.title}</Link>
-            <Form action={update(post)}>...</Form>
-        </>
-    );
-}
-```
+// A link to a route, as Inertia takes it.
+<Link href={show(post)}>{post.title}</Link>;
 
-A route also knows [what its handler takes and answers with](#what-a-route-takes-and-answers-with), from the
-handler's signature:
-
-```rust
-pub async fn update(mut post: Post, Valid(input): Valid<UpdatePost>) -> laravel::Result<Json<Post>> { .. }
-```
-
-```ts
-const saved = await send(update(post), { title: 'Renamed' }); // An `UpdatePost` goes in, and a `Post` comes back.
+// A request to one: an `UpdatePost` goes in, and a `Post` comes back.
+const saved = await send(update(post), { title: 'Renamed' });
 ```
 
 ## Installation
@@ -229,10 +235,10 @@ import { routes } from '@/generated';
 routes.posts.show(post);
 ```
 
-### What a route takes and answers with
+## Inputs and outputs
 
 A handler's signature says what it takes from a request and what it answers with. Add `#[typed]` to the function that
-registers your routes, and each route is exported with those types:
+registers your routes, and each route is exported with those types: its input, its query string, and its output.
 
 ```rust
 use laravel::prelude::*;
@@ -247,18 +253,18 @@ pub fn routes(route: &mut Router) {
 ```
 
 ```rust
-pub async fn index(Query(filters): Query<PostFilters>) -> laravel::Result<Json<Paginator<Post>>> { .. }
+pub async fn index(filters: Query<PostFilters>) -> laravel::Result<Json<Paginator<Post>>> { .. }
 
-pub async fn store(Valid(input): Valid<StorePost>) -> laravel::Result<Created<Post>> { .. }
+pub async fn store(input: Valid<StorePost>) -> laravel::Result<Created<Post>> { .. }
 
 pub async fn destroy(post: Post) -> laravel::Result<NoContent> { .. }
 ```
 
 ```ts
-// resources/js/generated/routes/posts.ts
-const index = defineRoute<never, ['get', 'head'], { query: PostFilters; output: Paginator<Post> }>(..);
-const store = defineRoute<never, ['post'], { input: StorePost; output: Post }>(..);
-const destroy = defineRoute<destroy$Args, ['delete'], { output: void }>(..);
+// resources/js/generated/routes/posts.ts, with what each helper already had left out as `..`
+const index = defineRoute<.., { query: PostFilters; output: Paginator<Post> }>(..);
+const store = defineRoute<.., { input: StorePost; output: Post }>(..);
+const destroy = defineRoute<.., { output: void }>(..);
 ```
 
 The handlers stay as they are. The bridge reads each signature as its route is registered:
@@ -307,7 +313,8 @@ const page = await send(index({ query: { status: 'draft' } })); // Paginator<Pos
 const post = await send(show(1)); // Post
 
 try {
-    await send(store(), { title: '', body: '', status: 'draft' }); // The input must be a `StorePost`.
+    // The input must be a `StorePost`.
+    await send(store(), { title: '', body: '', status: 'draft' });
 } catch (error) {
     if (error instanceof RouteError && error.status === 422) {
         error.errors.title; // ['The title field is required.']
@@ -318,10 +325,6 @@ try {
 It sends the input as JSON, as form data when the input holds a file, or in the query string of a `GET` request. It
 sends Laravel's CSRF token from the `XSRF-TOKEN` cookie with the application's own requests, and takes the options
 of `fetch`, and another `fetch`, as its third argument. No content is `undefined`, and text is a string.
-
-<p align="center">
-  <img alt="Calls through the generated helpers, each with the type that tsc infers for it, and two mistakes with the errors that tsc reports" src="docs/screenshots/typed.png" width="100%" />
-</p>
 
 `#[typed]` finds the handlers that are passed by name to `get`, `post`, `put`, `patch`, `delete`, `options`, `any`,
 `on`, and `fallback`, to a `Resource`'s actions, and to `resource!`. Anywhere else, pass a handler through `typed`:
@@ -363,7 +366,7 @@ Set these in `.env`, or change `TypeScriptBridgeConfig` in `with_config`:
 | `TS_BRIDGE_LAYOUT` | `modular` | `single` writes one `index.ts` |
 | `TS_BRIDGE_CRATES` | `app` | The crates whose types are exported |
 | `TS_BRIDGE_TYPES`, `TS_BRIDGE_ROUTES` | `true` | Whether to write each |
-| `TS_BRIDGE_ROUTE_TYPES` | `true` | Whether a route's helper carries what its handler takes and answers with |
+| `TS_BRIDGE_ROUTE_TYPES` | `true` | Whether a route's helper carries its input and output types |
 | `TS_BRIDGE_INCLUDE_PREFIXES` | | Export only the routes under these URIs |
 | `TS_BRIDGE_EXCLUDE_PREFIXES` | `/vendor` | Leave out the routes under these URIs |
 | `TS_BRIDGE_EXCLUDE_URIS` | `/up` | Leave out these routes |

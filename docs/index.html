@@ -230,6 +230,7 @@ b.grad { display: inline-block; }
 /* Rust → TypeScript pairs */
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr); align-items: stretch; }
 .pair + .pair { margin-top: 26px; }
+.pair.down { grid-template-columns: minmax(0, 1fr); }
 .via { position: relative; display: grid; place-items: center; }
 .via::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px dashed var(--muted); opacity: .55; }
 .via span {
@@ -245,6 +246,9 @@ b.grad { display: inline-block; }
     font-size: .9rem;
     color: var(--ink-soft);
 }
+.pair.down .via { height: 46px; }
+.pair.down .via::before { inset: 0 auto 0 50%; border-top: 0; border-left: 1px dashed var(--muted); }
+.pair.down .via span { transform: rotate(90deg); }
 .pair-title { display: flex; align-items: baseline; gap: 14px; margin: 44px 0 14px; }
 .head + .pair-title { margin-top: 0; }
 .pair-title p { margin: 0; font-size: .95rem; color: var(--muted); }
@@ -362,7 +366,7 @@ footer p + p { margin-top: 10px; }
         <nav aria-label="Sections">
             <a href="#types">Types</a>
             <a href="#routes">Routes</a>
-            <a href="#handlers">Handlers</a>
+            <a href="#inputs-and-outputs">Inputs &amp; outputs</a>
             <a href="#sync">In sync</a>
             <a href="#packages">Packages</a>
             <a href="#inside">Inside</a>
@@ -382,7 +386,7 @@ footer p + p { margin-top: 10px; }
         <div class="hero-text">
             <p class="eyebrow">Laravel for Rust <span class="to">→</span> <span class="ts">TypeScript</span></p>
             <h1>Your Rust types and routes, <span class="grad">as TypeScript.</span></h1>
-            <p class="lead">Derive <code>TypeScript</code> on a model, a form, or a page's props, and run one command. The frontend gets the type, and a helper for every route that knows what the route takes and answers with. All of it is generated from the Rust code, so the two can't drift apart.</p>
+            <p class="lead">Derive <code>TypeScript</code> on a model, a form, or a page's props, and run one command. The frontend gets each type, and a helper for every route that carries the route's input and output types. All of it is generated from the Rust code, so the two can't drift apart.</p>
             <div class="chips">
                 <span class="chip cmd">cargo run -- ts:generate</span>
                 <span class="chip">v0.1.0</span>
@@ -730,17 +734,17 @@ index({ mergeQuery: { page: 2 } });  // { url: '/posts?status=draft&amp;page=2',
     </div>
 </section>
 
-<section class="band" id="handlers">
+<section class="band" id="inputs-and-outputs">
     <div class="wrap">
         <div class="head">
-            <p class="eyebrow">Handlers</p>
-            <h2>A route knows what it takes and answers with.</h2>
-            <p class="lead">A handler's signature already says it: the input it validates, the query string it reads, and what it returns. Put <code>#[typed]</code> on the function that registers your routes, and each helper carries those types. The handlers stay as they are.</p>
+            <p class="eyebrow">Inputs and outputs</p>
+            <h2>Every route knows its input and its output.</h2>
+            <p class="lead">A handler's signature already says them: the input it validates, the query string it reads, and what it returns. Put <code>#[typed]</code> on the function that registers your routes, and each helper carries those types. The handlers stay as they are.</p>
         </div>
 
-        <div class="stack">
+        <div class="pair down">
             <figure class="code">
-                <figcaption><span class="dot rust"></span><b>Rust</b><span class="tag">the API's routes, and two of its handlers</span></figcaption>
+                <figcaption><span class="dot rust"></span><b>Rust</b><span class="tag">the API's routes, and its handlers' signatures</span></figcaption>
                 <pre><code class="language-rust">/// The API, under `/api`.
 #[typed]
 fn api(route: &amp;mut Router) {
@@ -749,33 +753,49 @@ fn api(route: &amp;mut Router) {
     resource!(posts::{index, show, store, update, destroy});
 }
 
-pub async fn index(Query(filters): Query&lt;PostFilters&gt;) -&gt; laravel::Result&lt;Json&lt;Paginator&lt;Post&gt;&gt;&gt; {
-    let posts = Post::query()
-        .filter(Post::title.contains(&amp;filters.search))
-        .order_by(Post::created_at.desc())
-        .paginate(15)
-        .await?;
+pub async fn index(Query(filters): Query&lt;PostFilters&gt;) -&gt; laravel::Result&lt;Json&lt;Paginator&lt;Post&gt;&gt;&gt; { .. }
 
-    Ok(Json(posts))
-}
+pub async fn show(post: Post) -&gt; Json&lt;Post&gt; { .. }
 
 pub async fn store(
     Authenticated(user): Authenticated&lt;User&gt;,
     Valid(input): Valid&lt;StorePost&gt;,
-) -&gt; laravel::Result&lt;Created&lt;Post&gt;&gt; {
-    let slug = input.title.slug();
-    let post = create!(Post {
-        user: &amp;user,
-        slug,
-        ..input
-    })
-    .await?;
+) -&gt; laravel::Result&lt;Created&lt;Post&gt;&gt; { .. }
 
-    Ok(Created(post))
-}</code></pre>
+pub async fn update(mut post: Post, Valid(input): Valid&lt;UpdatePost&gt;) -&gt; laravel::Result&lt;Json&lt;Post&gt;&gt; { .. }
+
+pub async fn destroy(post: Post) -&gt; laravel::Result&lt;NoContent&gt; { .. }</code></pre>
             </figure>
+            <div class="via" aria-hidden="true"><span>→</span></div>
             <figure class="code">
-                <figcaption><span class="dot ts"></span><b>routes/api/posts.ts</b><span class="tag">generated</span></figcaption>
+                <figcaption><span class="dot ts"></span><b>TypeScript</b><span class="tag">each type and each error as tsc reported it</span></figcaption>
+                <pre><code class="language-ts">import { destroy, index, show, store, update } from './routes/api/posts';
+import { send } from './index';
+import type { RouteInput, RouteOutput, RouteQuery } from './index';
+
+// What comes back is what the handler returns, and what goes in is what it validates.
+const page = await send(index({ query: { status: 'draft' } }));                            // Paginator&lt;Post&gt;
+const post = await send(show(1));                                                          // Post
+const created = await send(store(), { title: 'Hello', body: 'First!', status: 'draft' });  // Post
+const saved = await send(update.patch(created), { title: 'Renamed' });                     // Post
+const nothing = await send(destroy(saved));                                                // void
+
+// The types alone, for a form or a cache.
+type Form = RouteInput&lt;typeof store&gt;;     // StorePost
+type Filters = RouteQuery&lt;typeof index&gt;;  // PostFilters
+type Answer = RouteOutput&lt;typeof show&gt;;   // Post
+
+// What the handler wouldn't take doesn't compile.
+await send(store(), { title: 'Hello' });
+// ✗ Type '{ title: string; }' is missing the following properties from type 'StorePost': body, status
+index({ query: { status: 'deleted' } });
+// ✗ Type '"deleted"' is not assignable to type 'PostStatus | null | undefined'.</code></pre>
+            </figure>
+        </div>
+
+        <div class="stack">
+            <figure class="code">
+                <figcaption><span class="dot ts"></span><b>routes/api/posts.ts</b><span class="tag">what's generated in between, for two of them</span></figcaption>
                 <pre><code class="language-ts">/**
  * `GET|HEAD /api/posts`
  *
@@ -803,30 +823,6 @@ const store = /* @__PURE__ */ defineRoute&lt;never, ['post'], { input: StorePost
     null,
     [],
 );</code></pre>
-            </figure>
-            <figure class="code">
-                <figcaption><span class="dot ts"></span><b>What TypeScript knows</b><span class="tag">each type and each error as tsc reported it</span></figcaption>
-                <pre><code class="language-ts">import { destroy, index, show, store, update } from './routes/api/posts';
-import { send } from './index';
-import type { RouteInput, RouteOutput, RouteQuery } from './index';
-
-// What comes back is what the handler returns, and what goes in is what it validates.
-const page = await send(index({ query: { status: 'draft' } }));                            // Paginator&lt;Post&gt;
-const post = await send(show(1));                                                          // Post
-const created = await send(store(), { title: 'Hello', body: 'First!', status: 'draft' });  // Post
-const saved = await send(update.patch(created), { title: 'Renamed' });                     // Post
-const nothing = await send(destroy(saved));                                                // void
-
-// The types alone, for a form or a cache.
-type Form = RouteInput&lt;typeof store&gt;;     // StorePost
-type Filters = RouteQuery&lt;typeof index&gt;;  // PostFilters
-type Answer = RouteOutput&lt;typeof show&gt;;   // Post
-
-// What the handler wouldn't take doesn't compile.
-await send(store(), { title: 'Hello' });
-// ✗ Type '{ title: string; }' is missing the following properties from type 'StorePost': body, status
-index({ query: { status: 'deleted' } });
-// ✗ Type '"deleted"' is not assignable to type 'PostStatus | null | undefined'.</code></pre>
             </figure>
         </div>
 
